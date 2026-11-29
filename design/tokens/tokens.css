@@ -1,0 +1,193 @@
+/* ==========================================================================
+   Assets / AJC Settlements: design tokens
+   Source of truth for colour, type, space, shape, depth and motion.
+   Generated together with contrast.md by tokens.py, so values and checks agree.
+   Status: PROPOSED. Colour pairings verified by the WCAG 2.2 formula; re-check
+   in a browser once built. Names are semantic: use roles, never raw hex.
+   Themes: light is default; dark follows the system unless data-theme is set.
+   Breakpoints (media queries cannot use variables): 700px, 860px, 980px.
+   ========================================================================== */
+
+:root {
+  --color-ground:#F3ECDD;
+  --color-paper:#FBF6EA;
+  --color-ink:#1A2033;
+  --color-ink-soft:#575963;
+  --color-line:#7C7C7F;
+  --color-surface-1:#2B3A5C;
+  --color-surface-2:#24304F;
+  --color-surface-3:#1D2742;
+  --color-on-surface:#FBF5E8;
+  --color-on-surface-soft:#D0CEC9;
+  --color-action-fill:#C24D35;
+  --color-on-action:#FFF8EE;
+  --color-coral-text:#B64832;
+  --color-coral-on-navy:#E2735B;
+  --color-coral-on-navy-text:#EE8970;
+  --color-danger:#9B3B30;
+  --color-danger-on-navy:#F08A7C;
+  --color-success:#347840;
+  --color-success-on-navy:#A9CBA0;
+  --color-warning:#8E6214;
+  --color-warning-on-navy:#E8B84A;
+  --color-focus:#C24D35;
+  --color-focus-on-navy:#FBF5E8;
+  --color-field-border:#7A85A5;
+  --color-placeholder:#88888E;
+  --color-action-top:#C24D35;
+  --color-action-lip:#6B2A1D;
+  --edge-card:rgb(255 255 255 / .07);
+  --shadow-color:rgb(20 28 52 / .55);
+  --color-field-fill:rgb(10 15 32 / .6);
+  --color-tag-fill:rgb(255 255 255 / .10);
+  --color-chip-fill:rgb(18 22 40 / .85);
+  --line-soft:rgb(26 32 51 / .16);
+  color-scheme:light;
+
+  /* Type: Outfit. Sizes in rem. */
+  --font-sans:var(--font-outfit,'Outfit'),system-ui,-apple-system,'Segoe UI',sans-serif;
+  --text-display:clamp(2.3rem,5vw,3.6rem);
+  --text-h1:clamp(1.8rem,3.6vw,2.6rem);
+  --text-h2:clamp(1.6rem,2.8vw,2.2rem);
+  --text-h3:1.35rem;
+  --text-body:1rem;
+  --text-small:.875rem;
+  --text-caption:.8125rem;
+  --text-overline:.78rem;
+  --leading-tight:1.1;
+  --leading-body:1.55;
+  --weight-regular:400;
+  --weight-medium:500;
+  --weight-semibold:600;
+  --weight-bold:700;
+  --weight-black:800;
+  --tracking-overline:.14em;
+  --tracking-tight:-.02em;
+
+  /* Space: 4px base */
+  --space-1:.25rem;
+  --space-2:.5rem;
+  --space-3:.75rem;
+  --space-4:1rem;
+  --space-5:1.5rem;
+  --space-6:2rem;
+  --space-7:3rem;
+  --space-8:4.5rem;
+
+  /* Shape */
+  --radius-pill:999px;
+  --radius-panel:1.75rem;
+  --radius-card:1.5rem;
+  --radius-tile:1.2rem;
+  --radius-field:.9rem;
+  --radius-chip:.4rem;
+  --target-min:2.75rem; /* 44px minimum for anything tapped */
+  --focus-width:3px;
+  --focus-offset:2px;
+
+  /* Depth: flat, card, raised, overlay. Button lip is its own 4px edge. */
+  --elev-card:inset 0 0 0 1px var(--edge-card),0 22px 30px -20px var(--shadow-color),0 6px 10px -8px var(--shadow-color);
+  --elev-raised:0 14px 24px -12px var(--shadow-color),0 2px 6px -2px var(--shadow-color);
+  --elev-overlay:0 30px 60px -20px var(--shadow-color),0 8px 20px -8px var(--shadow-color);
+  --lip-size:4px;
+  --lip-press:3px;
+  --elev-field-inset:inset 0 3px 7px rgb(0 0 0 / .6),inset 0 -1px 0 rgb(255 255 255 / .06);
+  --elev-action:inset 0 1px 0 rgb(255 255 255 / .35),0 var(--lip-size) 0 var(--color-action-lip),0 14px 18px -10px var(--shadow-color);
+  --elev-action-pressed:0 1px 0 var(--color-action-lip);
+  --ring-error:0 0 0 2px var(--color-danger-on-navy);
+  --field-border-width:1.5px;
+
+  /* Motion */
+  --ease:cubic-bezier(.2,.7,.2,1);
+  --dur-press:120ms;
+  --dur-hover:200ms;
+  --dur-theme:300ms;
+  --dur-layout:400ms;
+
+  /* Layers */
+  --z-nav:40;
+  --z-dialog:60;
+  --z-toast:70;
+}
+
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme="light"]) {
+    --color-ground:#0E1423;
+    --color-paper:#18213A;
+    --color-ink:#F1EADB;
+    --color-ink-soft:#B1AEA7;
+    --color-line:#807F7F;
+    --color-surface-1:#2B3A5C;
+    --color-surface-2:#24304F;
+    --color-surface-3:#1D2742;
+    --color-on-surface:#F1EADB;
+    --color-on-surface-soft:#C8C5BF;
+    --color-action-fill:#F28C72;
+    --color-on-action:#1B1620;
+    --color-coral-text:#F28C72;
+    --color-coral-on-navy:#F28C72;
+    --color-coral-on-navy-text:#F28C72;
+    --color-danger:#F08A7C;
+    --color-danger-on-navy:#F08A7C;
+    --color-success:#A9CBA0;
+    --color-success-on-navy:#A9CBA0;
+    --color-warning:#E8B84A;
+    --color-warning-on-navy:#E8B84A;
+    --color-focus:#F28C72;
+    --color-focus-on-navy:#F1EADB;
+    --color-field-border:#7A85A5;
+    --color-placeholder:#88888E;
+    --color-action-top:#F4A18B;
+    --color-action-lip:#854D3F;
+    --edge-card:rgb(255 255 255 / .12);
+    --shadow-color:rgb(0 0 0 / .6);
+    --color-field-fill:rgb(10 15 32 / .6);
+    --color-tag-fill:rgb(255 255 255 / .10);
+    --color-chip-fill:rgb(18 22 40 / .85);
+    --line-soft:rgb(241 234 219 / .14);
+    color-scheme:dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --color-ground:#0E1423;
+  --color-paper:#18213A;
+  --color-ink:#F1EADB;
+  --color-ink-soft:#B1AEA7;
+  --color-line:#807F7F;
+  --color-surface-1:#2B3A5C;
+  --color-surface-2:#24304F;
+  --color-surface-3:#1D2742;
+  --color-on-surface:#F1EADB;
+  --color-on-surface-soft:#C8C5BF;
+  --color-action-fill:#F28C72;
+  --color-on-action:#1B1620;
+  --color-coral-text:#F28C72;
+  --color-coral-on-navy:#F28C72;
+  --color-coral-on-navy-text:#F28C72;
+  --color-danger:#F08A7C;
+  --color-danger-on-navy:#F08A7C;
+  --color-success:#A9CBA0;
+  --color-success-on-navy:#A9CBA0;
+  --color-warning:#E8B84A;
+  --color-warning-on-navy:#E8B84A;
+  --color-focus:#F28C72;
+  --color-focus-on-navy:#F1EADB;
+  --color-field-border:#7A85A5;
+  --color-placeholder:#88888E;
+  --color-action-top:#F4A18B;
+  --color-action-lip:#854D3F;
+  --edge-card:rgb(255 255 255 / .12);
+  --shadow-color:rgb(0 0 0 / .6);
+  --color-field-fill:rgb(10 15 32 / .6);
+  --color-tag-fill:rgb(255 255 255 / .10);
+  --color-chip-fill:rgb(18 22 40 / .85);
+  --line-soft:rgb(241 234 219 / .14);
+  color-scheme:dark;
+}
+
+/* Reduced motion: no float, parallax or draw animations; instant transitions. */
+@media (prefers-reduced-motion:reduce) {
+  :root { --dur-press:0ms; --dur-hover:0ms; --dur-theme:0ms; --dur-layout:0ms; }
+  *,*::before,*::after { animation:none !important; scroll-behavior:auto !important; }
+}
