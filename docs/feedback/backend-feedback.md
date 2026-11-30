@@ -1,3 +1,192 @@
+]633;E;cat "$f";a7d5c673-0b62-4757-b3ce-befe57a237ba]633;C# Proposal P-1: the identity plan
+Date: 2026-11-29 · Updated: 2026-11-30 after the owner's answer · Phase: 1 · Answers directive D-005 (sections 0, 1 and 2, instruction 1) · No code, no pull request for the feature
+Status: approved by the owner on 2026-11-30 (answer at the end of this entry). Additions A-1 to A-4 came from that answer; they are recommendations the owner answers before P-2 starts, and nothing for them is built before.
+
+## What
+
+Owners sign up with a name, an email, a password and a language. The email is confirmed with a six-digit code typed on the site, and only then can the person sign in and stay signed in. A signed-in owner can read who they are (`GET /me`), sign out, and recover a forgotten password through an emailed link. The first time a confirmed person signs in, their first world is created and they become its primary owner, without the identity module ever calling the worlds module. Out of scope: phone numbers, second factor, tenants, co-owners, agents, invitations, tags, pricing limits (S-13). There is no self-service recovery for a lost email address in the beta. The security additions (breached-password check, challenge step, an alarm for unusual failed sign-ins) come later as their own proposals (I-6).
+
+This proposal covers the whole plan and the values the owner approved. The auth contract is proposed separately as P-2, after this entry is merged (D-005 section 3).
+
+## Technical implications
+
+### Data model (none of these tables carries a `world_id`)
+
+| Table | Holds | Notes |
+|---|---|---|
+| `person` | id, `name`, `email` as typed (trimmed), `email_normalised` (unique), `locale` (en or fr), `email_verified_at`, `retired_at` (A-1), `created_at` | Normalising means trim, lower-case, domain to ASCII (Node built-in `domainToASCII`). No removal of dots or `+tags`. No phone column and no phone index. Whether this row exists before the code is entered is settled in the I-2 proposal. |
+| `credential` | `person_id` (key), `password_hash` (argon2id, parameters inside the stored string), `changed_at` | Written only when a code is entered (see choice 12). Separate from `person` so a second factor can be added later as another table. |
+| `email_verification_code` | id, `person_id` or normalised email, `code_hmac`, `pending_name`, `pending_password_hash`, `created_at`, `expires_at`, `attempts`, `consumed_at` | The code is stored as HMAC-SHA-256 under its own secret over purpose, person and code, never in clear and never as a plain SHA-256. The name and password of a sign-up attempt travel with that attempt's code, so a later attempt cannot replace a pending one. |
+| `password_reset_token` | id, `person_id`, `token_sha256`, `created_at`, `expires_at`, `consumed_at` | 256-bit random token stored as SHA-256, single use (I-4). |
+| `session` | id, `person_id`, access and refresh token hashes (SHA-256), the previous refresh hash and when it was replaced, idle and absolute expiry, `revoked_at`, reason, `last_used_at` | Tokens are `<session id>.<256-bit secret>`: the id finds the row in one lookup, the secret is compared as a hash in constant time. |
+| `security_event` | id, time, kind, `person_id` (may be empty), request id, keyed hash of the address, small structured `detail` (before and after of non-secret fields, C-14) | Append-only: the application role gets INSERT and SELECT only. No email text and no free text. |
+| `auth_counter` | key hash, kind, window start, count, blocked until | Failure and send counters in the database, per account and per address (P-06). Keys are keyed hashes, so no raw email or address is stored. |
+| `idempotency_key` | key, endpoint, request hash, stored status and body, `expires_at` | See A-2. |
+
+The `world` and membership tables arrive with I-5 under row-level security and get their own proposal. Each migration has a `down()`; the audit SQL must still return zero rows.
+
+### Endpoints (names follow the Backend Document's route map; P-2 fixes the final shapes)
+
+`POST /api/v1/auth/sign-up`, `/auth/email/verify`, `/auth/email/resend`, `/auth/sign-in`, `/auth/sign-out`, `/auth/refresh`, `/auth/recovery/request`, `/auth/recovery/confirm`, and `GET /api/v1/me` (the person only; worlds are listed by `GET /worlds`, because identity may not import worlds). Tokens travel in cookies only, never in response bodies. New error codes are proposed in P-2 (for example `EMAIL_NOT_VERIFIED` 403 and `CODE_INVALID`). `UNAUTHENTICATED` and `RATE_LIMITED` already exist.
+
+### Rules touched
+
+The Standard and the Protocol give the rules below; I read both and the Backend Document after the owner supplied them, and these are the ones that bite this plan.
+
+- **Data and concurrency:** F-02 (unique email; one live code per person), F-03 (CHECK on attempts and expiry), F-04 (attempt and counter updates are one `UPDATE ... RETURNING`), F-05 (one action, one transaction, event included), F-06 (`SET LOCAL` timeouts in every transaction), F-07 (re-check after locking the session row on refresh), F-11 (idempotency, A-2), F-12 (events append-only), F-13 (retire, never delete: A-1).
+- **Code:** C-02 and C-03 (DTOs with lower and upper bounds on every field), C-05 (password and code rules are named validators), C-10 (normaliser and rule checks are pure), C-11 (typed errors), C-12 (every lifetime and limit a named constant with its unit), C-13 (responses are DTOs; hashes never leave), C-14 (events say who, what, before and after), C-15 (counter SQL parameterised).
+- **Proof and protection:** P-01 (distinct, length-checked secrets), P-02 (argon2id; tokens as SHA-256), P-03 (short sessions; refresh re-checks the person is active, A-1), P-04 (default deny, A-4), P-06 (atomic, escalating, expiring lockout, A-3), P-07 (the sixth sign-in attempt from one address in a minute returns 429), P-08 (new variables in `.env.example` and the README), P-09 and P-10 (a failing-first test per bug; concurrency proved on a real database), P-11 and S-11 (migrations reversible, expand then contract), P-13 (no password, token, email or address in logs), P-14 (pasted evidence).
+- **Protocol:** S-01 to S-04 (file names by role, naming, 40-line functions, 300-line files, at most 4 parameters, no default exports), S-05 (UUID ids, `timestamptz`), S-06 (`/api/v1`, one error envelope), S-08 (a line in `docs/DEPENDENCIES.md` for each new dependency, in the pull request that adds it), S-09 (squash merge; scope is the module, for example `feat(identity): ...`), S-10 (at most 400 changed lines), S-12 (unit tests beside the file, database and concurrency tests in `test/`), S-13 (only the allowlisted modules), S-14 (each concept rule has a row, a test named after it and a comment at its enforcement point).
+- **Structure rule 4:** `Date.now()`, `Math.random()` and random bytes appear only in `config` and `platform`. I-1 therefore adds a `Clock` and a `TokenSource` in `platform`, injected into identity, so tests are exact.
+- **Module door:** identity is the first module under `apps/api/src/modules/identity/` with controller, service, domain (pure), repository and an `index.ts` as its only public door; it imports only `common` and `platform`.
+
+### Dependencies and outside services (S-08)
+
+- **An argon2id library.** Candidates: `argon2` and `@node-rs/argon2`, both native with prebuilt binaries. Before I-1 I check licence, last release, install size and that the prebuilt binary runs on Render's Linux image. I assert none of that here.
+- **`cookie`** (jshttp, parsing the `Cookie` header). Alternative: no new package and a small parser I write; I advise against hand-rolled cookie parsing.
+- **Resend,** behind an `EmailSender` interface, called with plain `fetch` (no Resend SDK, so no dependency). A fake sender is used in tests and CI. Free plan: 3,000 a month and 100 a day.
+- No other outside service. The breached-password check and the challenge step each need a service line of their own in I-6.
+
+### Secrets and config (distinct, at least 32 bytes, checked at boot)
+
+`EMAIL_CODE_SECRET` (verification codes), `COUNTER_HASH_SECRET` (hashes of addresses and emails in counters and events; a different value), `RESEND_API_KEY`, `EMAIL_FROM`, `WEB_BASE_URL` (the site address used in emailed links). Argon2 parameters and all lifetimes and limits are constants in code, not config. The owner sets the values in Render and the GitHub `dev` environment; they are never pasted in chat.
+
+### Tests
+
+Unit tests for hashing, normalising, code and token helpers. Database tests for each migration (up, down, up) and for the counters and code attempts under concurrent requests. Tests that sign-up with a new and with an existing email give the same body, status and timing; the same for sign-in with a wrong password and an unknown email, and for recovery. A route enumeration test that fails on any route with neither `@Action` nor `@Public()` (I see none in `apps/api` at 48b62d0; I-1 proposes where it lives). Each concept rule has a row in the Protocol's rules table and a test named after it (S-14). The real run on dev is pasted for each pull request (P-14).
+
+## In plain words
+
+- **What a person sees:** a sign-up form (name, email, password, language), a "check your email" screen that says the same thing for everyone, an email with a six-digit code in English or French, a code box, then a normal sign-in. They stay signed in; after 14 days without opening the site, or 60 days at the most, they sign in again. If they forget the password they ask for an emailed link. The first time they sign in after confirming, their first world is made for them.
+- **If the address already has an unconfirmed account:** the person is told nothing on the page. The email they receive offers two choices: sign in, or claim the address. Claiming means typing an emailed code and then choosing their own password, which cancels the earlier attempt. Each password is tied to the code that activates it, so nobody can swap a pending password by signing up again.
+- **What could go wrong for them:** the email can be slow, land in spam, or not arrive if the sending service is down. The free plan stops at 100 emails a day, so on a busy day, or if someone floods the form with fake emails, real people may wait for their code. After many wrong passwords sign-in pauses, for a minute at first and an hour at most, never for good. **There is no self-service recovery if a person loses their email address in the beta;** a written support procedure comes later as its own proposal.
+- **What it costs:** nothing in fees on the free plan; a paid Resend plan exists if volume grows. Work: about a dozen small pull requests, each reviewed by the owner before merge.
+- **What is hard to undo:** the email-only decision (adding phone later is new work); the cookie names (changing them signs everyone out); what the security log records about people; and any table once real users exist.
+- **Why identical answers:** sign-up, sign-in and recovery say the same thing whether or not the email is registered, so a stranger cannot use the forms to find out who has an account. The cost: someone who already has an account learns that only through an email.
+
+## Choices
+
+Numbers as in the owner's answer. "Decided" is what the owner approved.
+
+| # | Parameter | Decided | Owner | Why |
+|---|---|---|---|---|
+| 1 | Code length | 6 digits | approved | With 5 attempts per code and limited resends, guessing odds are tiny. |
+| 2 | Code lifetime | 10 minutes | approved | Long enough for slow email, short enough to limit guessing. |
+| 3 | Wrong attempts per code | 5, then the code is dead | approved | Counted in the database before the comparison, so parallel requests cannot exceed it. |
+| 4 | Resend limits | 60 seconds between sends; 5 per email per hour; 20 per address per hour; stop sending when the day's count reaches 90 and log an alarm | approved | Protects the 100 a day cap. Addresses are shared on mobile networks, so the per-address limit stays generous. |
+| 5 | Password rule | At least 15 characters, up to 128, any characters including spaces, no composition rules, no forced changes | approved | NIST SP 800-63B-4 (final, July 2025) asks for 15 when the password is the only factor. The breached-password check is I-6; until then only length applies. |
+| 6 | Argon2id cost | 19 MiB memory, 2 passes, 1 lane, 16-byte salt, at most 2 hashes at once | approved | OWASP's minimum. In I-1 I time it on the dev instance and report. |
+| 7 | Access and refresh lifetimes | Access 15 minutes; refresh idle 14 days, absolute 60 days | approved | Short access limits a stolen token; refresh rotates on use. |
+| 8 | Tokens and cookies | Opaque random tokens looked up in the database (no JWT). Access cookie `__Host-` prefix, Path `/`, `HttpOnly`, `Secure`, `SameSite=Lax`. Refresh cookie `__Secure-` prefix, Path `/api/v1/auth`, `HttpOnly`, `Secure`, `SameSite=Strict` | approved | Instant revocation, no JWT library, no signing-algorithm pitfalls. |
+| 9 | CSRF | `SameSite` plus the API refusing any POST, PUT, PATCH or DELETE whose `Origin` is missing or not in the allowed list. No CSRF tokens | approved | The site and the API share one origin through the `/api` rewrite. Every state-changing call must come from the browser; the contract says so. |
+| 10 | Refresh reuse | Each refresh token works once. Reuse within 10 seconds gets 401 and changes nothing; later reuse revokes the whole session and records an event | approved | Cookies are shared across tabs, so only in-flight races can collide. |
+| 11 | Sign-out and revocation | Sign-out ends this device; an option ends every device; a password reset revokes every session; no change-password-while-signed-in yet | approved | One database update each. |
+| 12 | Existing email at sign-up | **Changed.** The answer is the same for every email and tells the person nothing about the account. For an address with an unconfirmed account, the email offers two choices: sign in, or claim it. Claiming means typing an emailed code, then setting their own password, which cancels the earlier attempt. Each password is tied to the code that activates it, so a later sign-up attempt cannot replace a pending one. Detail in the I-2 proposal | changed | Prevents pre-hijacking without overwriting anyone's pending password. Timing stays the same because every path hashes and the email is sent after the response. |
+| 13 | `EMAIL_NOT_VERIFIED` | Sign-in with the correct password but an unconfirmed email answers 403 `EMAIL_NOT_VERIFIED`; a wrong password or unknown email answers the same 401 | approved | Matches the design: "Confirm your email first" only after the right password. |
+| 14 | Code failure answers | Wrong, expired, used and unknown all answer `CODE_INVALID`. The design team merges the expired and invalid messages | approved | A separate "expired" would tell a stranger that an unconfirmed account exists. |
+| 15 | Security event log | Append-only; kept 12 months; a keyed hash of the address, never the raw address | approved | IP addresses are personal data in many places. |
+| 16 | Sign-up fields | **Changed.** Name, email, password and language (en or fr) | changed | Emails follow the site language; the name is stored with the attempt and applied when the code is entered. |
+| 17 | First world | Approved in intent, **changed:** created the first time a confirmed person signs in, safe to repeat, so identity never calls worlds. The trigger lives outside identity (worlds or the web); the I-5 proposal gives the detail | approved in intent | Unconfirmed or abandoned sign-ups leave no worlds behind, and the Protocol's module table stays intact. |
+| 18 | Email sending | In the background after the response; failures logged at `warn` with no address; the person can ask for a new code | approved | Simple now; an outbox if failures show up. |
+| 19 | Sending domain | **Decided.** The subdomain `mail` of the owner's domain; sender name "Assets"; the owner adds the DNS records Resend asks for | decided | Needs only the DNS step from the owner. |
+| 20 | pg SSL warning | In the Neon connection strings write `sslmode=verify-full` explicitly | approved | The library already behaves as `verify-full`. The owner changes the secrets; I change nothing before. Check both the migrator and the application strings. |
+
+## Additions from the owner's answer (recommendations; owner answers before P-2)
+
+### A-1 Retire a person (needed for the refresh re-check, P-03)
+
+- **Recommended:** `person.retired_at` and a short reason code. A retired person cannot sign in (same 401 and timing as a wrong password); their refresh is refused and their sessions are revoked at once; sign-up and recovery treat the address as an existing account. Nothing is deleted and history stays (F-13).
+- **How it is set:** no HTTP route (no admin surface in iteration 1, S-13). A command-line script like the migration CLI, `person:retire` and `person:reinstate`, run by the owner with the migrator role. Each run writes a security event and, for retire, revokes every session in the same transaction (F-05).
+- **Alternatives:** SQL by hand (no event, easy to get wrong); an admin endpoint (needs the access module first).
+- **In plain words:** to shut someone out you run one command. They are signed out immediately and cannot sign in; nothing is erased.
+
+### A-2 Idempotency keys on sign-up and resend (F-11)
+
+- **Recommended:** a required `Idempotency-Key` header (at least 16 characters, one fresh random value per attempt from the web client) on sign-up, email resend, email verify, recovery request and recovery confirm. The key is claimed in the same transaction as the work. A repeat returns the stored generic answer and sends no second email; the same key with different content returns 409 `IDEMPOTENCY_KEY_REUSED`. Entries expire after 24 hours. The request hash covers email, name and language and **never the password**, because a fast hash of a password must not be stored; a retry that changes only the password counts as the same request. Stored answers hold no token and no code. The 60-second resend wait still applies.
+- **Why verify and recovery too:** a retry after a lost success would otherwise say "invalid code".
+- **Waiver request (F-11, sign-in and refresh):** replaying them would mean storing tokens, which P-02 forbids. A retried sign-in makes a second session that expires on its own; refresh retries are covered by the 10-second grace (choice 10). Owner: the backend agent. Expiry: 2027-06-30, reviewed before launch. It goes into `docs/WAIVERS.md` in the pull request that adds those endpoints.
+- **Alternatives:** keys on sign-up and resend only, as asked.
+- **In plain words:** if a phone loses signal and the form is sent twice, the person gets one email, not two, and sees the same screen.
+
+### A-3 Sign-in lockout (P-06: escalating, expiring, never permanent)
+
+- **Recommended:** failures are counted in the database per account, keyed by a hash of the normalised email so an unknown email behaves the same. Failures older than 30 minutes are forgotten. In a window: 5 failures pause sign-in for 1 minute, 8 for 5 minutes, 10 for 15 minutes, 15 for 60 minutes, the longest pause. During a pause even the right password gets 429 `RATE_LIMITED` with `Retry-After`. The emailed recovery link is never blocked by a pause. Per address: 30 failures in 15 minutes pause that address for 15 minutes, 100 for 60 minutes. A burst guard also returns 429 on the sixth sign-in attempt from one address in a minute (P-07; in-memory, so it is only a burst guard). Code attempts: 5 per code (choice 3), 15 wrong codes per email per hour and 50 per address per hour pause verification for an hour. All are named constants with units (C-12).
+- **Alternatives:** stricter steps (3, 6, 8 failures); looser (10, 15, 20).
+- **Cost:** a stranger can pause someone's sign-in for up to an hour by guessing; the owner can still recover by email.
+- **In plain words:** five wrong passwords pause the account for a minute, and the pause grows to an hour at most. Nobody is locked out for good.
+
+### A-4 Default deny before the access module exists (P-04)
+
+- **Recommended:** the decorators `@Public()` and `@Action(action)` and the action list live in `common` (metadata only). The identity module exports a session guard, registered globally in the app module, the one place allowed to see every module. A route with neither decorator stops the app at boot and fails the route enumeration test. At request time `@Public()` passes and `@Action(...)` requires a valid session and, until the access module exists, nothing more; identity routes use `me.read` and `session.end`. When access arrives, `access.authorize(...)` goes inside the service methods (Protocol) with no change to any decorator.
+- **Alternatives:** a temporary `@Signed()` decorator replaced later (churn in every controller); no guard until access exists (breaks P-04).
+- **In plain words:** every door is locked unless it is marked. Until the permission module exists, being signed in is the only test, and only on doors that ask for it.
+
+## Plan
+
+Every pull request is at most 400 changed lines (S-10), preceded by its own proposal entry, and merged only after the owner's review with pasted evidence (P-14).
+
+1. **P-2, then C-005:** the auth contract proposal, then its pull request alone in `packages/contracts` (types, new error codes and statuses, the `Idempotency-Key` header, tests). Not started until this entry is merged.
+2. **I-1 foundation (3 PRs):** module folder, migrations with `down()`; config secrets, boot checks, `Clock` and `TokenSource`; hashing, code, token and normalising helpers with the Argon2 timing; the retire and reinstate script (A-1).
+3. **I-2 sign-up and email code (3 PRs):** `EmailSender` and the Resend and fake adapters; sign-up, claim, verify and resend with the idempotency table; send and attempt limits with the identical-response tests.
+4. **I-3 sign-in and sessions (3 PRs):** session guard, `@Public` and `@Action`, cookies and Origin check; sign-in, lockout counters, sign-out and refresh with reuse detection and the active-person re-check; `GET /me` and the route enumeration test. **Not shipped before the `TRUST_PROXY_HOPS` result is recorded.**
+5. **I-4 password recovery (2 PRs):** request and email; confirm with revocation.
+6. **I-5 the world (2 PRs):** `world` and membership under row-level security; the first world on first confirmed sign-in, triggered outside identity; `GET /worlds`.
+7. **I-6 security additions:** each its own proposal.
+
+G2-B closes when I-1 to I-5 are merged, the route enumeration test passes, and the identical-response tests (body, status and timing) pass for sign-up, sign-in and recovery.
+
+## Notes for the controlling agent (document changes)
+
+- The Protocol and the Backend Document list `JWT_ACCESS_SECRET`, `JWT_RECOVERY_SECRET` and `INVITE_TOKEN_SECRET`. Under choice 8 (opaque tokens) the first two do not exist, and `INVITE_TOKEN_SECRET` belongs to the deferred invitation flow. The identity secrets are those listed above.
+- The Protocol says only person, credentials, sessions and the world record have no world column. This plan adds verification codes, reset tokens, security events, counters and idempotency keys, all identity-owned and without `world_id`. That sentence needs amending.
+- The Protocol's identity rows still say "email and phone", and its module list says collections; both are on your reissue list.
+- `GET /me` returns the person only and `GET /worlds` lists worlds, because identity may not import worlds.
+- The F-11 waiver request for sign-in and refresh is in A-2.
+
+## Carried from D-005
+
+- **`TRUST_PROXY_HOPS`:** the owner's hops=3 result is still to be recorded, before I-3 ships. Until then address-based counters cannot be trusted, because the probe so far saw a private address class.
+- **`db` as a required check on `main`:** ruled yes. The owner changes the setting; I confirm it in my next entry.
+- **Known limits stay open:** in-memory throttler (per instance, resets on restart), unthrottled unmatched paths, and the `Retry-After` default of 60. The new counters do not use the in-memory throttler.
+
+## Not verified
+
+- I read `apps/api` at 48b62d0; later commits on `main` (CI changes and design chores) I have not read.
+- That a `Set-Cookie` passes unchanged through the Vercel `/api` rewrite on the dev host is untested. I-3 proves it with a real run on dev.
+- Render's instance memory is unknown to me, which bounds choice 6.
+- Argon2 library licence, release date and prebuilt-binary support are unchecked until I-1.
+
+## Owner's answer (written by you)
+
+Answer recorded 2026-11-30, copied from the owner's message.
+
+Approved as written: 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 13, 15, 18, 20.
+5: approved, 15 characters minimum, 128 maximum, spaces allowed.
+14: approved. The design team will merge the expired and invalid messages.
+16: changed. Sign-up takes name, email, password and language.
+12: changed. Sign-up answers the same for every email, and the page tells
+the person nothing about the account. If the address already has an
+unconfirmed account, the email offers two choices: sign in, or claim it.
+Claiming means the person types an emailed code and then sets their own
+password, which cancels the earlier attempt. Tie each password to the code
+that activates it, so a later sign-up attempt cannot replace a pending one.
+Propose the detail in the I-2 proposal.
+17: approved in intent. Create the first world the first time a confirmed
+person signs in, safe to repeat, so identity never calls worlds. The I-5
+proposal gives the detail.
+19: subdomain mail, sender name Assets.
+Lost email: no self-service recovery in the beta. Propose a written support
+procedure later.
+Before P-2, add: a way to retire a person (needed for the refresh re-check);
+how idempotency keys apply to sign-up and resend; the sign-in lockout numbers
+(escalating, expiring, never permanent); how default-deny works before the
+access module exists.
+I have given you the Backend Engineering Standard, the Environment and
+Coding Protocol and the Backend Engineering Document. Read them before P-2,
+and add any rule you missed.
+
+---
+
 # Entry B-001
 Date: 2026-11-17 · Phase: 1 · Answers directives D-001, D-003 and D-004 · PRs: #7, #8, #10, #11, #12, #13, #14, #16, #23, #24, #26, #29, #30, #31, #33, #34, #38, #41, #42, #43 (all merged); #45 (tests only, open when this entry was written)
 Status: ready to send
