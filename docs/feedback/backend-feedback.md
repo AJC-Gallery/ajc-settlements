@@ -1,3 +1,144 @@
+# Proposal I-1: the identity foundation
+Date: 2026-11-30 · Updated: 2026-11-30 after the owner's answer · Phase: 1 · Answers directive D-005 (section 2, I-1) · No code, no pull request for the feature
+Status: approved by the owner on 2026-11-30 (answer at the end of this entry, with conditions on choices 2 and 10 and on the order of the pull requests). It builds on P-1 and P-2 (both approved).
+
+## What
+
+The base that everything else in identity sits on. Seven small pull requests that add: a clock and a source of random values in `platform`; two new secrets with boot checks; the database tables for identity; the identity module's folder with its pure rules (email, name, password, code, token) and every approved limit as a named constant; the hashing tools (password, code, token); and the script that retires a person (A-1). No route, no email, no screen: nothing a person can see yet.
+
+## Technical implications
+
+### The pull requests (S-10: at most 400 changed lines each)
+
+P-1 estimated three; counting lines against S-10 gives seven. Estimates are mine and unmeasured.
+
+| PR | Adds | Lines | Waits for |
+|---|---|---|---|
+| I-1a | `Clock` and `TokenSource` in `platform` (random bytes and whole numbers), with fakes for tests | ~120 | nothing; may start, shown to the owner first |
+| I-1b | `EMAIL_CODE_SECRET` and `COUNTER_HASH_SECRET` in config with boot checks, `.env.example`, README rows, test fixtures | ~200 | the owner has set both secrets on the dev host |
+| I-1c | Migration A: `person`, `credential`, `email_verification_code`, `password_reset_token`, with `down()` and tests | ~300 | nothing; may start, one pull request at a time, shown to the owner first |
+| I-1d | Migration B: `session`, `security_event`, `auth_counter`, `idempotency_key`, grants, `down()` and tests | ~300 | I-1c; shown to the owner first |
+| I-1e | The identity module folder, the pure rules and the constants file, with unit tests | ~350 | C-005a merged (limits are read from the contract) |
+| I-1f | The password, code and token hashers in `platform`, the dependency line, a timing report | ~250 | the three conditions on choice 2 |
+| I-1g | The `person:retire` and `person:reinstate` script (A-1) | ~300 | I-1d and the owner's answer on the limited database role (choice 10) |
+
+**Order, as ruled by the owner:** I-1a, I-1c and I-1d may start, one pull request at a time, each shown to the owner first. I-1b waits until the owner has set the two secrets on the dev host. I-1e waits for C-005a. I-1f and I-1g wait for their conditions.
+
+### Tables (none has `world_id`; all ids are UUIDs and all times are `timestamptz`, S-05)
+
+| Table | Key constraints |
+|---|---|
+| `person` | Unique `email_normalised`, at most 254 characters; `locale` is en or fr; `name` and `email_verified_at` may be empty, with a CHECK that a confirmed person always has a name; `retired_at` and a reason code (A-1) |
+| `credential` | `person_id` is the key and a foreign key; `password_hash` must start with the argon2id marker |
+| `email_verification_code` | Foreign key to `person`; purpose is sign-up or claim; `code_hmac` exactly 32 bytes; `expires_at` after `created_at`; `attempts` at least 0; the attempt's pending name and password hash; `closed_at` and a reason (used or cancelled). Several live codes per person can coexist, as choice 12 of P-1 requires |
+| `password_reset_token` | `token_sha256` exactly 32 bytes and unique; `expires_at` after `created_at`; `consumed_at` |
+| `session` | Foreign key to `person`; access and refresh hashes (32 bytes each); the previous refresh hash and when it was replaced; idle and absolute expiry; `revoked_at` and a reason from a fixed list; an index on `person_id` for sign-out-everywhere |
+| `security_event` | Kind from a fixed list; `person_id` may be empty; request id; keyed hash of the address; small `detail` JSON. **The application role gets INSERT and SELECT only**, so history cannot be edited or deleted (F-12) |
+| `auth_counter` | Key is (kind, key hash); failures at least 0; last failure time; blocked-until time |
+| `idempotency_key` | Key is (endpoint, key); request hash; stored status and body; `expires_at` |
+
+Each migration has a why-header, a working `down()`, a name that matches its timestamp, and is registered in `migrations/index.ts` (P-11; a test already fails otherwise). They only add (expand, S-11). The application role is granted exactly what each table needs and nothing else. The audit SQL must still return zero rows: no table here has `world_id` and no function is created. Policy numbers (attempt limits, lockout steps) stay constants in code, not CHECKs, so a policy change is not a migration.
+
+### Secrets now, and later
+
+I-1b adds `EMAIL_CODE_SECRET` and `COUNTER_HASH_SECRET`: each at least 32 characters, different from each other, and in a deployed environment different from the throwaway values in `.env.example`. `RESEND_API_KEY`, `EMAIL_FROM` and `WEB_BASE_URL` come in I-2, when sending exists, so the dev host is not forced to hold an email key before the Resend account and the `mail` subdomain are ready. Everything else (lifetimes, limits, Argon2 cost) is a constant in code (C-12).
+
+### The pure rules in `modules/identity/domain` (C-10; no I/O, no clock)
+
+- **Email:** trim, lower-case, domain to ASCII, reject control characters, more than 254 characters, an over-long local part, or anything that is not exactly one local part and one domain. No removal of dots or `+tags`. It agrees with the DTO's `isEmail` shape check.
+- **Name:** trim, NFC, 1 to 100 characters counted in code points.
+- **Password:** NFC, 15 to 128 code points, any characters, no composition rules (limits imported from the contract).
+- **Code:** exactly six digits; a number from the random source becomes six digits with leading zeros.
+- **Token:** the format `<session id>.<43 characters of URL-safe text>`, parsed and formed in one place.
+- **Constants file:** every approved number from P-1 with its unit in the name (for example `CODE_LIFETIME_MINUTES`, `REFRESH_IDLE_DAYS`, the lockout steps of A-3).
+
+The module has the Protocol's anatomy (domain, and later controller, service, repository) and one public door, `index.ts`. It imports only `common`, `platform` and the contract.
+
+### Hashing, in `platform` behind small interfaces (P-02)
+
+- **Passwords:** argon2id, 19 MiB, 2 passes, 1 lane, 16-byte salt (choice 6 of P-1), the parameters stored inside the hash string. At most 2 hashes run at once; a call that finds more than 20 waiting fails with `SERVICE_UNAVAILABLE`. A hash of a throwaway password is made at boot so a sign-in for an unknown email can spend the same time.
+- **Codes and addresses:** HMAC-SHA-256 with the two secrets above, compared in constant time.
+- **Tokens:** SHA-256, compared in constant time.
+
+### The retire script (A-1, I-1g)
+
+`pnpm --filter @ajc/api person:retire` and `person:reinstate`, run under a database role that is still to be settled (choice 10). One transaction sets or clears `retired_at` and the reason, revokes every session (retire only), and writes a security event (F-05). It prints counts and the person's id, never the email. Reasons: abuse, owner request, other.
+
+### Dependencies (S-08)
+
+One, for password hashing. Both candidates are MIT and typed; the facts below are from their npm pages read today, and I pin an exact version at least two weeks old in I-1f, after checking that the dev host's image and the CI runner both resolve the Linux binary.
+
+| | `@node-rs/argon2` | `argon2` |
+|---|---|---|
+| Install script | None: its page says no node-gyp and no postinstall; the binary arrives as an optional package | Prebuilt binaries through an install script, which a pnpm that blocks dependency scripts would need an allowlist entry for |
+| Size | About 21 kB plus the binary | About 1 MB unpacked |
+| Use | About 172,000 downloads a week; the latest release I saw is 2.0.2 and the registry mirror shows it about five months old | About 359,000 a week; 0.44.0 |
+| Upkeep | One main maintainer | One main maintainer |
+
+Everything else uses Node's built-in `node:crypto` and `node:url`. The `cookie` package belongs to I-3 and is asked for there.
+
+### Tests
+
+Unit: one test per example for each pure rule, named "does X when Y" (S-12); the hashers (round trip, wrong password, a malformed hash returns false and does not throw, the stored parameters match the approved ones); the config checks. Database (as in `rls-helper.int.spec.ts`): the duplicate-email, CHECK and expiry constraints; the application role can INSERT but not UPDATE or DELETE `security_event`; the up, down, up job and the audit. The concept row "one identity per person" gets its row and a test named after it (S-14). The real run on dev is pasted for each pull request (P-14).
+
+### Rules touched
+
+F-02, F-03, F-05, F-12, F-13, C-10, C-12, P-01, P-02, P-08, P-11, S-01 to S-04, S-05, S-08, S-09 (scopes `platform`, `config`, `identity`), S-10, S-11, S-12, S-14.
+
+## In plain words
+
+- **What you will see:** nothing in the product. This is groundwork: the tables, the safes and the rules that sign-up and sign-in will use.
+- **What could go wrong:** if the two secrets are missing on the dev host when I-1b is merged, the dev API will not start (this is deliberate) and the release will show red until you add them. Password hashing uses real memory, so on a small instance many sign-ins at once could queue; the cap of two at a time protects the instance and the cost is a short wait.
+- **What it costs:** nothing in fees; seven small pull requests, each for your review.
+- **What is hard to undo:** table and column names once real people exist, and the password hash settings (they can be raised later, one person at a time, at their next sign-in).
+
+## Choices
+
+| # | Parameter | Decided | Alternatives offered | Why |
+|---|---|---|---|---|
+| 1 | The split | The seven pull requests above | Fewer, larger (over 400 lines) | S-10. |
+| 2 | Password library | `@node-rs/argon2`, approved on three conditions: before I-1f merges, show that the Linux binary installs on the dev host and in CI; pin an exact version at least two weeks old; `pnpm audit` must stay green | `argon2` | No install script means nothing runs on install; the other is more widely used. |
+| 3 | Secrets in I-1b | Two now (`EMAIL_CODE_SECRET`, `COUNTER_HASH_SECRET`), three in I-2. You set the two on the dev host before I-1b merges | All five now | Keeps the dev host bootable without a Resend key. |
+| 4 | Placeholder values | In a deployed environment, refuse the example values from `.env.example` | Check only length and distinctness | A copied example secret is public. |
+| 5 | The `person` row | Allowed before confirmation: `name` and `email_verified_at` may be empty, with a CHECK that a confirmed person has a name. Several live codes per person may coexist, so no unique index limits them; I-2 proposes the cap | One live code per person (P-1's first table said so; choice 12 changed it) | Works with either way I-2 settles it, without another migration. |
+| 6 | Where the limits live | Policy numbers as constants in code | CHECK constraints for them | A policy change then needs no migration. |
+| 7 | `security_event` | INSERT and SELECT only for the application role; no deletion job in I-1 | A deletion job now | The 12-month retention you approved needs a job run with the migrator role; it comes with its own proposal. |
+| 8 | Hash concurrency | At most 2 at once, more than 20 waiting fails with `SERVICE_UNAVAILABLE` | No cap | Memory safety on a small instance. |
+| 9 | Dummy hash at boot | Yes | Compute a dummy per request | One hash at start costs little; sign-in for unknown emails then takes about the same time. |
+| 10 | Retire script input | An email or a person id; reasons: abuse, owner request, other. Approved on one condition: the owner asked earlier for a database role limited to people, sessions and the security log, not the migration role. The I-1g entry proposes that role, or explains why it cannot be done, and I-1g does not start until the owner has answered it | Id only | Convenient, and the output never shows the email. |
+| 11 | Timing report | Hash and verify times from your machine and from CI in I-1f; the dev host's time from a debug line during I-2's first real run | A one-off script on the dev host | No shell access to the dev host is assumed. |
+
+## Needs from the other agent
+
+- **Controlling agent:** C-005a merged before I-1e; `identity` added to the import-boundary table and to the allowed module folders in the guard script, and a lint rule that bans `Date.now()` and `Math.random()` outside `config` and `platform` (the Protocol asks for it; I do not edit those files). A ruling on choice 2 if you want a second opinion on the library.
+- **Owner:** before I-1b merges, generate two random strings of at least 32 characters and set them on the dev host (never paste them in chat).
+
+## Not verified
+
+- I read `apps/api` at 48b62d0. I have not read the CI changes of #44 (including `scripts/db/schema-fingerprint.sql`); the up, down, up job will show whether my `down()` restores the schema exactly.
+- The npm figures above come from pages read today, not from the lockfile. I do not know the dev host's Linux image, or whether the repository's pnpm blocks dependency install scripts.
+- My line estimates are guesses until the code exists.
+- That the `@node-rs/argon2` Linux binary installs on the dev host and in CI is not yet shown; it is a condition for I-1f.
+- Whether a database role limited to people, sessions and the security log is possible is not yet worked out; the I-1g entry settles it.
+
+## Owner's answer (written by you)
+
+Answer recorded 2026-11-30, copied from the owner's message.
+
+Approved as written: 1, 3, 4, 5, 6, 7, 8, 9, 11.
+2: approved, @node-rs/argon2, on three conditions. Before I-1f merges, show
+that the Linux binary installs on the dev host and in CI. Pin an exact version
+at least two weeks old. pnpm audit must stay green.
+10: approved for the input and the reasons, with one condition. Earlier the
+owner asked for a database role limited to people, sessions and the security
+log, not the migration role. Propose that role in your I-1g entry, or explain
+why it cannot be done. I-1g does not start until the owner has answered that.
+Order: I-1a, I-1c and I-1d may start, one pull request at a time, each shown
+to the owner first. I-1b waits until the owner has set the two secrets on the
+dev host. I-1e waits for C-005a. I-1f and I-1g wait for their conditions.
+
+---
+
 # Proposal P-2: the auth contract (C-005)
 Date: 2026-11-30 · Updated: 2026-11-30 after the owner's answer · Phase: 1 · Answers directive D-005 (section 3, the contract sequence) · No code, no pull request for the contract yet
 Status: approved by the owner on 2026-11-30 (answer at the end of this entry; choice 12 as ruled there). It builds on P-1 (approved, with A-1 to A-4). The contract pull request waits until the frontend agent is ready.
