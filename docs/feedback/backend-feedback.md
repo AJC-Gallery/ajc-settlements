@@ -1,6 +1,118 @@
+# Proposal P-2: the auth contract (C-005)
+Date: 2026-11-30 · Updated: 2026-11-30 after the owner's answer · Phase: 1 · Answers directive D-005 (section 3, the contract sequence) · No code, no pull request for the contract yet
+Status: approved by the owner on 2026-11-30 (answer at the end of this entry; choice 12 as ruled there). It builds on P-1 (approved, with A-1 to A-4). The contract pull request waits until the frontend agent is ready.
+
+## What
+
+One pull request, C-005, in `packages/contracts`, before any identity code, so the frontend can build against types. It adds the paths, limits, request and response types and the new error codes for: sign-up, email verify, email resend, sign-in, sign-out, refresh, `GET /me`, recovery request and recovery confirm. It is additive: nothing existing changes. Not in C-005: the claim step (the I-2 proposal settles its detail, then a later contract change C-006 adds its types), `GET /worlds`, changing the language preference, and the `Permission` list.
+
+## Technical implications
+
+### Files in `packages/contracts/src`
+
+- `locale.ts` (new): `LOCALES` (en, fr) and the `Locale` type. The web later reads them from here instead of its own copy.
+- `auth.ts` (new): `AUTH_PATHS` (relative to `API_PREFIX`), `NO_REFRESH_AUTH_PATHS` (sign-in and refresh, the two paths whose 401 the client never answers with a refresh), the limits below, `SignOutScope`, and the request and response types.
+- `errors.ts` and `error-status.ts`: four new codes and their statuses. The status map is written once, and a code without a status fails to compile.
+- `index.ts`: the exports. Estimated 200 to 250 changed lines, under the 400 of S-10.
+
+### The endpoints (paths follow the Backend Document's route map; verify and resend are new)
+
+| Endpoint | Request | Success | Errors | Idempotency-Key |
+|---|---|---|---|---|
+| `POST /auth/sign-up` | name, email, password, locale | 202 `{status: "check_email"}`, the same for every email | 400 `VALIDATION_FAILED`, 409 `IDEMPOTENCY_KEY_REUSED`, 429 | required |
+| `POST /auth/email/verify` | email, code | 200 `{status: "verified"}`; does not sign the person in | 400 `CODE_INVALID`, 400 `VALIDATION_FAILED`, 409, 429 | required |
+| `POST /auth/email/resend` | email | 202 `{status: "check_email"}` | 400 `VALIDATION_FAILED`, 409, 429 | required |
+| `POST /auth/sign-in` | email, password | 200 `{person}` and two cookies | 401 `UNAUTHENTICATED`, 403 `EMAIL_NOT_VERIFIED`, 400 `VALIDATION_FAILED`, 429 | not used (waiver in A-2) |
+| `POST /auth/sign-out` | optional scope: device or all | 204, cookies cleared | 401 `UNAUTHENTICATED` | not used |
+| `POST /auth/refresh` | none (the refresh cookie) | 204 and two new cookies | 401 `UNAUTHENTICATED` (cookies cleared) | not used (waiver in A-2) |
+| `GET /me` | none | 200 `{person}` | 401 `UNAUTHENTICATED` | not applicable |
+| `POST /auth/recovery/request` | email | 202 `{status: "check_email"}` | 400, 409, 429 | required |
+| `POST /auth/recovery/confirm` | token, password | 200 `{status: "password_changed"}`; revokes every session, does not sign in | 400 `RECOVERY_LINK_INVALID`, 400 `VALIDATION_FAILED`, 409, 429 | required |
+
+- **`person` in responses:** id, name, email, locale. Nothing else (C-13). A person who can sign in is always confirmed, so there is no "confirmed" field.
+- **Limits shared as constants (C-03):** name 1 to 100 characters after trimming; email at most 254; password 15 to 128 characters counted as Unicode code points; code exactly six digits; recovery token a fixed 43 characters of URL-safe text.
+- **New error codes**, each `details: null`:
+
+| Code | Status | Meaning |
+|---|---|---|
+| `EMAIL_NOT_VERIFIED` | 403 | The password was right, the email is not confirmed yet. |
+| `CODE_INVALID` | 400 | The code is wrong, expired, used or unknown (one answer, as approved in P-1 choice 14). |
+| `RECOVERY_LINK_INVALID` | 400 | The recovery token is wrong, expired, used or unknown. |
+| `ORIGIN_NOT_ALLOWED` | 403 | A state-changing request came without an allowed `Origin` (P-1 choice 9). |
+
+- **Rate limits:** every 429 carries `Retry-After` in whole seconds, and no other status does. Existing codes reused: `UNAUTHENTICATED`, `VALIDATION_FAILED`, `RATE_LIMITED`, `IDEMPOTENCY_KEY_REUSED`. No new constraint names are needed (`required`, `isString`, `isEmail`, `isOneOf`, `minLength`, `maxLength`, `pattern` cover every field).
+- **Cookies** are not types. The contract file documents them in comments: the tokens live only in `HttpOnly` cookies and never in a body; the web sends credentials with every call; every state-changing call must come from the browser, so server code in the web app must not issue POSTs on a person's behalf.
+
+### Rules touched
+
+S-05 and S-06 (stable codes, one envelope, `/api/v1`), S-08 (no new dependency), S-09 (commit scope `contracts`), S-10 (size), C-03 (bounds as shared constants), C-06 (a status defined once), C-13 (shaped responses), F-11 (the header constants already exist; A-2 sets which endpoints use them), P-05 (sign-in answers one 401 for wrong, unknown, retired and too-short passwords). Secrets: none. Tests: the contract has no runtime to test, so the evidence is `pnpm verify` green with the status map still satisfying every code. The shapes are tested later: each API DTO declares that it implements its contract type, and an end-to-end test asserts each response shape.
+
+## In plain words
+
+- **What it is:** a written agreement, as code, between the website and the server about exactly what each sign-up and sign-in call sends and receives. People never see it. It means the two sides cannot drift apart, and the screens can be built before the server exists.
+- **What could go wrong:** the website refuses to compile once the four new error codes exist until it has been taught what to do with each. That is deliberate, and it means the website's change and this one must land together (choice 12). The names are the permanent part: once screens depend on a code name, renaming it is a coordination job.
+- **What it costs:** nothing in fees; one small pull request plus a small matching change in the website.
+- **What is hard to undo:** the names of the codes and paths, and the limits (15 characters, 128 maximum, six-digit code), because the screens will show them.
+
+## Choices
+
+Each has a number. The owner approved all as written except 12, which the owner ruled as shown there.
+
+| # | Parameter | Decided | Alternatives offered | Why |
+|---|---|---|---|---|
+| 1 | Paths | As in the table: `/auth/sign-up`, `/auth/email/verify`, `/auth/email/resend`, `/auth/sign-in`, `/auth/sign-out`, `/auth/refresh`, `/auth/recovery/request`, `/auth/recovery/confirm`, `/me` | Flat `/auth/verify-email` and `/auth/resend-code` | Matches the Backend Document for everything except verify and resend, which did not exist there. |
+| 2 | Answer for "check your email" | 202 with `{status: "check_email"}` for sign-up, resend and recovery request | 200; 204 | 202 says "accepted", and the body is identical for every email. |
+| 3 | Verify success | 200 `{status: "verified"}`, no cookies | 204 | Decided in D-005: the code does not sign the person in. A small body keeps the stored idempotent answer simple. |
+| 4 | Person fields | id, name, email, locale | Add created time | Only what a screen needs. |
+| 5 | Sign-in validation | Only a missing field or an over-long value gives 400; any other bad password answers the same 401 as a wrong one | 400 for a too-short password | Password rules say nothing about whether an account exists, but the 401 stays identical for every failure. The frontend asked for exactly this (a 401 on sign-in never triggers a refresh). |
+| 6 | New codes | The four above | `FORBIDDEN` in place of `ORIGIN_NOT_ALLOWED` | A named code makes a wrong-origin bug easy to find in logs. |
+| 7 | Resend and other send limits | A 429 with `Retry-After`, the same for every email | A silent 202 that sends nothing | The counters are keyed by a hash of the email text, not by whether the account exists, so a 429 reveals nothing. A silent 202 would make the person think a code was sent. |
+| 8 | Retry-After | Every 429, in whole seconds; the web shows the number the server sends | None | Already ruled in D-005. |
+| 9 | Idempotency-Key | Required on sign-up, verify, resend, recovery request and recovery confirm (A-2). Missing, too short or malformed gives 400 `VALIDATION_FAILED` with the field named `Idempotency-Key`; the same key with different content gives 409 | Sign-up and resend only | Matches the approved A-2. |
+| 10 | Password handling | The text is normalised to NFC before it is hashed, and length is counted in Unicode code points | No normalisation; counting in UTF-16 units | NIST SP 800-63B-4 (final) asks for NFC before hashing and counts each code point as one character. Without it the same password typed on two devices can fail. I corrected my first idea (NFKC), which an older NIST draft used. The controlling agent confirmed it against the final text. The contract exports the code length and the password limits as constants, and the website must read them from there and count password length in code points. |
+| 11 | Recovery link | The token is carried in the URL fragment (after `#`), never in the query string; the page reads it and posts it in the body of the confirm call | Query string | A fragment is not sent to servers, logs or the `Referer`. The page path is the frontend's to name. |
+| 12 | The website's compile break | **Ruled by the owner.** One joint pull request, with the controlling agent's ruling. If the combined change would pass 400 changed lines it splits into C-005a (types and limits, existing codes only, backend only) and C-005b (the four new codes and the website's mapping). The website's part only maps the four codes to a message in English and French; no screens. The frontend agent supplies its files first, the owner commits both together, and each agent reviews the other's part before merge | The website's change merged first (cannot compile before the codes exist); the contract merged with the website's type check red (not allowed) | The website's code mapping is written so that a new code fails to compile until it is mapped. |
+| 13 | Language constants | `LOCALES` and `Locale` live in the contract; the website switches to them when it reads the person's language | Keep two copies | One definition (C-06). Changing the language preference later needs `PATCH /me`, which is outside C-005. |
+
+## Plan
+
+1. **C-005, one joint pull request, or C-005a and C-005b if it would pass 400 changed lines** (contract files about 250 lines, plus the website's mapping). The frontend agent supplies its files first; then I deliver mine and the commands; the owner commits both together; each agent reviews the other's part before merge. **Waits until the frontend agent is ready.**
+2. **Then the I-1 proposal** (module, migrations, config, helpers, retire script), as in P-1.
+3. The claim types come in C-006 after the I-2 proposal. Nothing else is built before the owner answers each proposal.
+
+## Needs from the other agent
+
+- **Frontend:** supply its files first; review of this proposal; read the code length and the password limits from the contract and count password length in code points; the website's mapping, to an English and a French message only, for `EMAIL_NOT_VERIFIED`, `CODE_INVALID`, `RECOVERY_LINK_INVALID` and `ORIGIN_NOT_ALLOWED`; reading `AUTH_PATHS`, `NO_REFRESH_AUTH_PATHS` and `Locale` from the contract; confirming that the design's sign-up, code, claim, sign-in and recovery screens fit the shapes above.
+- **Controlling agent:** a ruling on choice 12, because it spans two agents' files.
+
+## Not verified
+
+- I have not read the design folder (#49 to #53) or the Frontend document, so the screen flows above come from the directives and the frontend's earlier entries, not from the design.
+- I read the website's code at 48b62d0: its error mapping is exhaustive, so the compile break in choice 12 is expected, but I have not tried it.
+- The NFC and code-point rules are confirmed against NIST SP 800-63B-4 (final) by the controlling agent; the validator's tests pin them.
+
+## Owner's answer (written by you)
+
+Answer recorded 2026-11-30, copied from the owner's message.
+
+Approved as written: 1 to 11 and 13.
+12: approved as one joint pull request, with the controlling agent's ruling.
+The combined change stays at or under 400 changed lines; if it would go
+over, split it into C-005a (types and limits using existing codes only,
+backend only) and C-005b (the four new codes and the website's mapping).
+The website's part only maps the four codes to a message in English and
+French; no screens. The frontend agent supplies its files first, the owner
+commits both together, and each agent reviews the other's part before merge.
+Controller note: the NFC normalisation and counting by code point are
+confirmed against NIST SP 800-63B-4 (final). The contract exports the code
+length and the password limits as constants, and the website must read them
+from there and count password length in code points.
+
+---
+
 ]633;E;cat "$f";a7d5c673-0b62-4757-b3ce-befe57a237ba]633;C# Proposal P-1: the identity plan
 Date: 2026-11-29 · Updated: 2026-11-30 after the owner's answer · Phase: 1 · Answers directive D-005 (sections 0, 1 and 2, instruction 1) · No code, no pull request for the feature
-Status: approved by the owner on 2026-11-30 (answer at the end of this entry). Additions A-1 to A-4 came from that answer; they are recommendations the owner answers before P-2 starts, and nothing for them is built before.
+Status: approved by the owner on 2026-11-30 (answer at the end of this entry). Additions A-1 to A-4 came from that answer; the owner approved them on 2026-11-30 (recorded at the end of this entry), and P-2 follows.
 
 ## What
 
@@ -184,6 +296,8 @@ access module exists.
 I have given you the Backend Engineering Standard, the Environment and
 Coding Protocol and the Backend Engineering Document. Read them before P-2,
 and add any rule you missed.
+
+A-1 to A-4: approved. Recorded 2026-11-30 from the owner's message "APPROVED", sent after pull request #55 was merged.
 
 ---
 
