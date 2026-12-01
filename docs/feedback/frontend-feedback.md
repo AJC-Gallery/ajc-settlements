@@ -1,3 +1,181 @@
+# Proposal F-P1: tokens, theme, font, copy and the plan for the public screens
+Date: 2026-12-01 · Phase: 1 · Answers directive D-005 (section 2, instruction 1) · No code, no pull request for the feature
+Status: approved by the owner on 2026-12-01 (answer at the end of this entry). W-1a, W-1b, W-1c and W-1d are approved, one pull request at a time, each shown to the owner with its code before commit and again before merge; W-1b splits if it would pass 400 changed lines. W-1a goes first; the joint C-005 pull request starts when the owner signals; W-1d waits for it.
+
+## What
+
+Bring the committed design into `apps/web` for the public screens only: the design tokens, the Outfit font, light and dark themes with a remembered choice, and the two header controls (theme switch and language switch). This entry settles what D-005 asked (styling approach, how the tokens file enters, light and dark without a flash, the copy structure, whether `design/**` needs an exclusion, the pull-request plan) and two things it raised (the font source and the component test tooling). It builds no screen. The signed-in app stays blank and unstyled. It also lists where the design prototype and the approved auth contract (P-2) do not fit yet, so those gaps are decided before W-3.
+
+## Technical implications
+
+### What I read
+
+D-005, the design folder (`README.md`, `DECISIONS.md`, `INTEGRATION.md`, `tokens.css`, `contrast.md`, `copy-master.md`, `public-flow.html`), the copies you sent of `eslint.config.mjs`, `.dependency-cruiser.cjs`, `scripts/guards.sh` and `docs/DEPENDENCIES.md`, and the backend's P-1 and P-2. Not read: `design/landing/`, `design/assets/`, `tokens.py`, and any file of `apps/web` at 09245b0. `git-log.txt` arrived empty (0 bytes), see Not verified.
+
+### Styling (choices 1, 2 and 3)
+
+- **Approach.** Plain CSS. The tokens are already CSS variables. Each component has a CSS Module (`*.module.css` beside it, built into Next, no package and no build plugin). One `base.css` sets the page ground, text colour and font on `body`.
+- **Why.** The design says its tokens work either way; plain CSS ports the prototype's rules almost as written; there is no new dependency (S-08); it avoids the long utility strings the Frontend document criticised in the legacy app; and there is no Tailwind mapping to keep in step with `tokens.py`.
+- **Names.** Class names are camelCase so they read as `styles.fieldError`; file names are kebab-case (S-01). `docs/DEPENDENCIES.md` loses the line "CSS approach: none yet" and gains the chosen approach.
+- **How `tokens.css` enters.** A committed copy at `apps/web/src/styles/tokens.css`, byte for byte `design/tokens/tokens.css` (193 lines, LF). A unit test reads both files and fails on any difference (line endings normalised). When the design team regenerates the file the build goes red until one `cp` refreshes the copy. The copy is never edited by hand. `styles/` is not in the Frontend document's folder list; I add it for the two global CSS files (alternative: `components/ui/`).
+- **Where it applies.** Only the `(public)/[locale]` layout imports the two files. The `(app)` layout imports neither, so `/worlds/[worldId]` stays exactly as it is. The two groups have separate `<html>` roots, so moving between them is a full page load and the public CSS should not leak; the built HTML of both pages will show it.
+
+### Light and dark without a flash (choice 4)
+
+- **Colours.** `tokens.css` already does them: light by default, dark from the system unless `data-theme` is `light` or `dark`. The attribute is never written in markup.
+- **The script.** A small inline script in `<head>` (a constant in `features/theme`, rendered by the public layout) runs before the first paint. It reads one `localStorage` key and, only if the value is `light` or `dark`, sets `data-theme` on `<html>`. With no stored choice there is no attribute and the system decides. It is wrapped in try/catch: blocked storage means the system theme and no memory, never an error.
+- **Static pages stay static.** `/en` and `/fr` stay prerendered. Reading a cookie on the server would make them dynamic and slower, which is why the choice lives in `localStorage` and not in a cookie.
+- **Hydration.** `<html>` gets `suppressHydrationWarning`, because the script adds an attribute React did not render. That is the usual fix; a clean browser console in the dev run will confirm it.
+- **Meta.** `<meta name="color-scheme" content="light dark">` and `viewport-fit=cover` come from Next's `viewport` export, as in the prototype.
+- **The switch.** `role="switch"`; its visible text is its name ("Dark", French "Sombre"); `aria-checked` is set after hydration from the real current theme. The filled look when on is done in CSS with the same selectors as the tokens, so a visitor whose device is dark sees no change after load. Clicking writes the key and the attribute. It is binary: once chosen, later system changes no longer apply (as in the prototype).
+- **Later.** If a Content-Security-Policy is ever added to the web host, this inline script needs a hash or nonce. None exists that I know of. Reduced motion is already in `tokens.css` (durations 0, animations off); I add no motion.
+
+### Font (choice 5)
+
+- **Loader.** `next/font/local` with one committed variable woff2 file (Latin subset; English and French are covered, to be shown by a glyph check in W-1a), exposed as `--font-outfit`.
+- **Where the class goes.** The class that defines the variable goes on `<html>`, not `<body>`. `tokens.css` reads `var(--font-outfit)` on `:root`, and a variable defined on a descendant is invisible there, so the font would silently not apply.
+- **Why local.** `next/font/google` downloads at build time, so every `pnpm verify` would need Google reachable, and your network has timed out on registries. A committed file never needs the network and cannot change under us. It is binary, so it counts as 0 lines in the pull request size.
+- **Source and licence.** You run one `curl` I give for a pinned release of the Fontsource build of Outfit (I choose and check the version when I write W-1a). I record version, URL, SHA-256 and the licence in `docs/DEPENDENCIES.md` as an asset line. The licence should be SIL Open Font License 1.1; I confirm it from the file's own text, not from memory.
+
+### Copy (choices 6 and 7)
+
+- **Structure.** Keep the typed `{ en, fr }` pairs. The compiler refuses a text that lacks a language, where a JSON parity test only notices when it runs. Both languages sit side by side. There is no loading step, so it works in server and client code. The existing six copy files and three specs stay. Costs: French is read in TypeScript files and not in one `fr.json`, and a translation tool would expect JSON. For your French review I can produce a plain table (key, English, French) from the pairs on request, without any tooling.
+- **No double download.** Client components receive their texts as props from the server page (`pickText` runs on the server), so both languages do not ship to the browser for every screen.
+- **New copy files** (theme, auth, errors, legal) are added to `COPY_MODULES` in `copy.spec.ts`; that test fails if one is forgotten.
+- **Placeholders and counts.** `copy-master.md` uses `{n}`, `{email}` and `{reference}`, and "in {n} seconds" must read "1 second" when the server sends `Retry-After: 1`. I propose a small tested helper in `copy/` that fills named placeholders (failing on a missing or unused one) and a plural form for the few counted texts, using `Intl.PluralRules` (built in, no package). It is built in W-2 when first used, and decided here because it shapes every wait message.
+
+### design/** exclusion (choice 8)
+
+Not needed today.
+- **ESLint:** its project rules cover `.ts` and `.tsx`, and `design/` has none.
+- **Guards 1 and 2:** they scan `apps/*/src` and `packages/*/src` only.
+- **dependency-cruiser:** it runs on `apps`.
+- **The one guard that does reach `design/`** is the line-ending check (guard 5, all tracked files). It passed for #49 to #53. A Windows-written regeneration of `tokens.css` could trip it; the fix is the line endings, not an exclusion.
+- **When I would revisit:** when a formatter is added, or when `tokens.py` is ported to Node inside `design/` (ESLint would then lint the port, and its `no-console` and `process.env` rules would apply).
+
+### Tests, lint and boundaries (choices 9 and 10)
+
+Facts from the copies you sent:
+- **ESLint** sets 40 lines per function, 300 per file, 4 parameters, no default exports, no `console`, no `any`. `max-lines-per-function` is off only for `**/*.spec.ts`, `**/*.test.ts` and `test/**/*.ts`, so it applies to every `.tsx` file, JSX included. Components must therefore be small; the design splits naturally into field, password field, form and so on. If one cannot be split sensibly I raise it and do not disable the rule.
+- **Not in the lint file I was sent:** rules for filenames and naming (S-01, S-02), React hooks, accessibility, and Next. I follow S-01 and S-02 by hand.
+- **dependency-cruiser** has four rules (cycles, web against api, api against web, contracts standalone), and its comment says the per-module table comes later. The web layering table (app, features, components/ui, lib) that D-001 section 3 promised is not in the copy sent, so nothing yet enforces "components/ui imports only lib". I keep it by hand.
+- **Component tests** need `jsdom`, `@testing-library/react`, `@testing-library/dom` and `@testing-library/user-event` (all expected MIT; exact versions chosen from the registry, at least two weeks old, in the pull request, each with its `DEPENDENCIES.md` line). Each component spec opens with `// @vitest-environment jsdom`, so the root test configuration does not change. Specs stay `*.spec.ts` (S-12 says so) and build elements with `createElement`: a `.spec.tsx` would hit the 40-line rule and might not match the test runner's include pattern (I have not seen the Vitest configuration). No jest-dom (plain DOM properties are enough) and no axe now (accessibility scans arrive with the end-to-end directive).
+- **Lint plugins** are needed before W-2, where forms with timers and effects start: `eslint-plugin-react-hooks`, `eslint-plugin-jsx-a11y` and `@next/eslint-plugin-next`. Their ESLint peer ranges are unverified. The controller adds them; W-1 does not wait.
+
+### Rules touched
+
+S-01 (kebab-case files), S-03 (40, 300, 4; JSX counts), S-04 (named exports; default only in framework files), S-07 (comments say why), S-08 (lines for the font file and the four test packages), S-10 (size), S-12 (specs beside files, "does X when Y"), S-13 (public screens only; no reserved folder names), C-12 (storage key, attribute name and durations are named constants), P-13 (no console), WCAG 2.2 AA, and the Frontend document's design and responsive sections.
+
+### Accessibility items touched (INTEGRATION section 6)
+
+Of the seven items, W-1 touches four. Keyboard use: the switch and language buttons are real buttons. 44-pixel targets: `--target-min`. Contrast of the controls: `contrast.md` verified the token values numerically, and I re-check rendered pairs in a browser in W-2 when text sits on the card. Reduced motion: it comes from the tokens and I do not override it. Focus ring on the header controls is `--color-focus` on the cream ground, 3 px with a 3 px offset, as in the prototype. Not touched until W-2: labels above fields, errors with icon and role, and focus moving on screen change.
+
+## In plain words
+
+- **What you will see after W-1.** The public pages `/en` and `/fr` get the cream ground (or the navy one if the device is in dark mode), the Outfit font, and a header with a language switch (EN, FR) and a Dark switch. Click Dark, reload: it stays dark with no white flash. There is no screen yet; the pages still show today's placeholder content. The signed-in placeholder page is unchanged.
+- **What could go wrong.** If the browser blocks storage, the choice is not remembered (the device's own theme still works). If the font file failed to load, the page shows a system font: slightly different, not broken. If the design team regenerates the tokens and nobody refreshes the copy, tests go red, loudly and on purpose. A dark-mode visitor could see a one-frame flash if the inline script were ever removed or blocked by a future security policy.
+- **What is hard to undo.** The styling approach (moving from plain CSS to Tailwind after thirty components is weeks of work) and the typed-pairs copy structure. Everything else is cheap: the font file, the storage key name (changing it forgets everyone's theme choice once).
+- **Cost.** No fees and no new running service. Three or four small pull requests, plus the joint one that you already ruled on.
+
+## Choices
+
+Numbers are for your answer. "Recommend" is what I propose.
+
+| # | Question | Recommend | Alternatives |
+|---|---|---|---|
+| 1 | Styling approach | Plain CSS: `tokens.css` plus one CSS Module per component, no package | Tailwind 4 mapped to the tokens (a second system to keep in step with `tokens.py`); CSS-in-JS (runtime cost, friction with server rendering) |
+| 2 | How `tokens.css` enters `apps/web` | Committed copy in `src/styles/` plus a test that fails if it differs from `design/tokens/tokens.css` | Import straight from `design/` (one copy, but it needs a Vercel setting for files outside the app folder, unproven); make the tokens a workspace package (the controller's area) |
+| 3 | Where base styles apply | Public pages only; the signed-in placeholder stays untouched | Style both, so the two areas look alike |
+| 4 | Theme memory | Inline head script plus `localStorage`; two-state switch; public pages stay static | A cookie (pages become dynamic and slower); a three-state switch with "system" (needs design); no memory (fails "remember the person's choice") |
+| 5 | Font loading | `next/font/local` with one committed woff2 | `next/font/google` (needs the network on every build) |
+| 6 | Copy structure | Keep the typed `{ en, fr }` pairs | Two JSON files with a key-parity test |
+| 7 | Placeholders and counts | A tested fill helper and a plural form using `Intl.PluralRules` | Separate strings per count (more texts to keep in step); avoid counts in messages |
+| 8 | Exclusion of `design/**` | None now; revisit if a formatter arrives or `tokens.py` moves to Node inside `design/` | Exclude it now as a precaution |
+| 9 | Component tests | jsdom, Testing Library and user-event; `*.spec.ts` with `createElement`; no change to the root configuration | `*.spec.tsx` for readability, which needs two controller changes (ESLint override, Vitest include) |
+| 10 | Lint plugins timing | The controller adds them before W-2 starts | After all W items (not advised: timers and forms are where hooks mistakes happen) |
+| 11 | Locale from the contract | A small pull request right after the joint C-005 pull request merges | Leave it until W-3, when the signed-in person's language arrives with `GET /me` |
+| 12 | Scope of your approval | Approving this entry also approves the W-1 pull requests listed below | A separate W-1 proposal first (one more round trip) |
+
+## Plan
+
+Each pull request is at most 400 changed lines, lockfile excluded (S-10). Estimates are mine and unmeasured. Branches are named `feat/web-...`, commits `feat(web): ...`, and each body reads "D-005 instruction 2, W-1x. Rollback: revert this commit." A and B, C and D can proceed in either order; B waits for A.
+
+| Step | Pull request | Adds | Lines | Waits for |
+|---|---|---|---|---|
+| A | Joint C-005 | My mapping of the four new error codes to English and French messages (no screens; new failure kinds branch on `code`, never on `message`) | at most 150 (shared 400 with the contract's ~250; split into C-005a and C-005b if over) | Your signal |
+| B | W-1d: Locale from the contract | `copy/locales.ts` takes `LOCALES` and `Locale` from `@ajc/contracts`; specs adjusted | ~60 | A merged |
+| C | W-1a: tokens, font, base styles | `styles/tokens.css` (193 lines, counted although generated), `styles/base.css` ~40, the drift spec ~30, font wiring in the public layout ~25, `DEPENDENCIES.md` ~8, the font file (binary, 0) | ~300 | Your approval; you fetch the font file |
+| D | W-1b: theme | `features/theme/`: constants, pure storage logic and spec, head script, switch with CSS Module, `copy/theme.ts`, component spec; four test packages and their `DEPENDENCIES.md` lines | ~350 | C merged |
+| E | W-1c: language control | The existing `LanguageSwitch` restyled (still a form posting to `/language`, so it works without JavaScript): two-button group, `aria-pressed` on the current language, `lang` on each button, CSS Module, spec | ~130 | C merged |
+
+**Evidence I will ask for.** For every pull request: `pnpm verify` output (baseline 39 files, 472 tests, plus the new ones) and the route table. For C: `curl` on the built server showing that `/en` HTML has the font class on `<html>`, no `data-theme`, and the tokens stylesheet, and that `/worlds/abc` HTML has no tokens stylesheet. For D: the same `curl` shows the inline script before the stylesheet link. After D, five browser checks by you, once:
+1. Device in dark mode, no stored choice: the page is dark on first paint.
+2. Click the switch, reload (try with DevTools CPU throttling at 6x): the choice is kept with no flash.
+3. The browser console shows no hydration warning.
+4. Tab through the header: a focus ring shows on both controls.
+5. With the operating system's "reduce motion" on: nothing animates.
+
+## What the prototype and P-2 leave open (for the W-2 and W-3 proposals)
+
+1. **Claim screen.** The design has none and P-2 does not include it (C-006 later). As you ruled, it is left out of every W item until C-006 exists. The email offers "claim", so a real person can reach the need before the screen exists.
+2. **"Code expired" state.** The backend answers one `CODE_INVALID` for wrong, expired, used, unknown and dead-after-five-tries (P-1 choice 14). The prototype's `#confirm-expired` (a 410 in its fake server) cannot be reached. G2-F says every state in INTEGRATION section 3 has a route and a test, so either that state leaves the gate list or it gets another use. The single message must also leave a way out, because a code killed by five wrong tries cannot be retried: the message and Resend must be visible together. For you and the design team.
+3. **First resend wait.** The prototype starts a 60-second countdown when the code screen opens. That 60 is not in the contract; the server reveals a wait only inside a 429. The UI must not invent a server rule. Options: the backend exports the wait as a contract constant (my recommendation), or Resend is enabled from the start and the countdown starts only after a 429.
+4. **Email between sign-up and the code screen.** The prototype keeps it in memory; separate pages lose it on reload. W-3 will propose session storage (email only, never the password, cleared when verified) against asking for the email again.
+5. **Show and Hide password.** The prototype changes the label and sets `aria-pressed` together, which a screen reader announces twice ("Hide, pressed"). W-2 will use one signal. A polish item for the design team.
+6. **Countdown timers.** The prototype subtracts one per tick, and background tabs slow timers. W-2 will count down from a deadline time so the number stays right. This is display only, not a server rule.
+7. **Public home.** `/en` today is a placeholder, and the design treats sign-up as home ("Go home" goes to sign-up). W-2 will propose: `/en` shows sign-up, or redirects to its path. The old name "AJC Settlements" in my copy is replaced by "Assets" then.
+8. **Sign-in password.** The contract answers 400 only for a missing or over-long password, so the UI checks only "not empty" on sign-in and never the minimum. Lengths are counted in Unicode code points with the contract's constants; I will not use the HTML `maxlength` attribute, which counts UTF-16 units.
+9. **Language on sign-up.** The request needs `locale`. I send the language of the page the person is on (`/en` or `/fr`), so no extra field.
+10. **A POST without an idempotency key.** From my handoff notes, my client rejects only a key on a GET and a key outside the contract bounds, so a POST with no key should work (sign-in, sign-out and refresh send none). I have not seen the file again, so this is a claim and not evidence. I will prove it with a test named "does send a POST without an Idempotency-Key header when none is given" (or name the existing test that already does) in the first of A or W-3, whichever comes first.
+
+## Needs from the other agent
+
+- **Backend (you carry):** item 3, a contract constant for the resend wait (additive, so a change for C-006 or later), and confirmation that `Retry-After` is never below 1 whole second.
+- **Controller (you carry):** (a) the lint plugins before W-2; (b) the status of the web layering rules in dependency-cruiser promised in D-001 section 3; (c) if a Content-Security-Policy is planned for the web host, tell me before W-1b so the theme script is built for it; (d) no exclusion for `design/**` is needed.
+- **Design team (you carry):** items 1, 2 and 5, plus the polish items already logged in D-005 (Resend link styling, Verify disabled until the boxes are filled).
+- **You:** fetch the font file when W-1a is ready (one command from me), run the five browser checks after W-1b, and re-run the `git log` below.
+
+## Not verified
+
+- `git-log.txt` arrived empty (0 bytes), so I do not know what changed in `apps/web` and `packages/contracts` between abaeb72 and 09245b0. Please re-run `git log --oneline abaeb72..09245b0 -- apps/web packages/contracts` and paste the output. Everything above about `apps/web` comes from my handoff, not from the current files; I ask for the current content of each file before touching it.
+- The Vitest configuration (include pattern, environment): not seen.
+- Whether `*.module.css` class lookups type-check under `noUncheckedIndexedAccess` with `next typegen`, and whether dependency-cruiser copes with CSS imports: W-1a's `pnpm verify` will show both.
+- Whether the public CSS stays out of the signed-in pages: the built HTML in W-1a will show it.
+- No flash and no hydration warning: only a real browser shows them. A unit test can only show that the script sets the attribute. No output yet.
+- That the Latin subset of Outfit holds every glyph French needs (accents, œ, ’), and the font's licence text: checked on the file in W-1a.
+- I read `public-flow.html` as text and have not seen it rendered. The contrast figures are the design's computed values, and a browser re-check is due in W-2.
+- The versions of the four test packages: chosen in the pull request.
+
+## Risks noticed
+
+- **Two copies of `tokens.css`.** They are kept equal by a test, so a hand edit or a changed design file turns it red. That is the intent, and the cost is one `cp` each time.
+- **An inline script.** It is tiny and constant, but it needs a hash if a security policy arrives.
+- **Missing lint plugins.** Until the controller adds them, mistakes in effects (timers) and accessibility attributes are caught only by tests and review.
+- **My French wording** is unreviewed (for example "Sombre" for the Dark switch); it is marked for your review in the pull request.
+
+## Owner's answer (written by you)
+
+Answer recorded 2026-12-01, copied from the owner's message.
+
+Owner's answer to Proposal F-P1.
+Approved as recommended: 1, 2, 3, 4, 5, 6 (typed pairs), 7, 8, 11.
+5: confirm the licence from the font file's own text, and record the version, URL and SHA-256 in DEPENDENCIES.md.
+9: approved. Exact versions at least two weeks old, pnpm audit stays green, each with its DEPENDENCIES.md line.
+10: the controller adds the layering rules in dependency-cruiser and the lint plugins before W-2.
+12: approved: W-1a, W-1b, W-1c and W-1d, one pull request at a time, each shown to me with its code before I commit and again before I merge. If W-1b would pass 400 changed lines it splits.
+Order: W-1a first. The joint C-005 pull request starts when I signal. W-1d waits for it.
+
+Answers to your open items:
+1. Claim screen: left out until C-006.
+2. Code expired: it leaves the G2-F list. CODE_INVALID has one message, and Resend is always visible with it.
+3. Resend wait: I am asking the backend to add the wait as a contract constant and to confirm Retry-After is never below 1. Do not invent a number until I tell you.
+4, 6, 7, 8, 9: as you proposed. W-2 and W-3 will settle 4 and 7.
+5: the design team gets a polish item.
+No Content-Security-Policy is planned; I will tell you before one is.
+git log: it returned nothing, so nothing in apps/web, packages/contracts, the lint and boundary configuration, scripts or DEPENDENCIES.md changed since abaeb72.
+
+---
+
 # Entry F-004
 Date: 2026-11-20 · Phase: 1 · Answers directive D-004 · PRs: #39 (web, merged)
 Status: ready to send
