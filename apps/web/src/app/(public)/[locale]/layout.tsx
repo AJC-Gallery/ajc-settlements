@@ -6,6 +6,9 @@ import { NAVIGATION_COPY } from "../../../copy/navigation";
 import { SITE_COPY } from "../../../copy/site";
 import { LanguageSwitch } from "../../../features/language";
 import { NavigationList, publicNavigation } from "../../../features/navigation";
+import { outfit } from "../../../styles/fonts";
+import "../../../styles/tokens.css";
+import "../../../styles/base.css";
 
 interface PublicLayoutProps {
   readonly children: ReactNode;
@@ -29,7 +32,7 @@ export default async function PublicLayout({ children, params }: PublicLayoutPro
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   return (
-    <html lang={locale}>
+    <html lang={locale} className={outfit.variable}>
       <body>
         <header>
           <NavigationList items={publicNavigation(locale)} landmark={NAVIGATION_COPY.landmark} locale={locale} />

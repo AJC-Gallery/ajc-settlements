@@ -1,0 +1,28 @@
+/* Page rules for the public pages. Tokens only: tokens.spec.ts fails on a raw colour or an undeclared token. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--color-ground);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-body);
+  -webkit-font-smoothing: antialiased;
+  transition: background var(--dur-theme), color var(--dur-theme);
+}
+
+a {
+  color: inherit;
+}
+
+/* One visible ring for every control until a component sets its own (WCAG 2.4.7). */
+:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-offset);
+}
