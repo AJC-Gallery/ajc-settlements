@@ -9,7 +9,7 @@ One line per dependency (S-08): what it is for, licence, and why nothing already
 | dependency-cruiser | root | Enforces the import boundaries | MIT |
 | vitest | root | Unit test runner | MIT |
 | @types/node | root | Node typings, matched to the Node 24 line | MIT |
-| next (16.4.3) | apps/web | Web framework chosen in decision N1: server-rendered public pages, the /api rewrite and middleware. A static Vite app cannot do the rewrite on its host. Typechecks and builds under TypeScript 6.0.3 | MIT |
+| next (16.4.6) | apps/web | Web framework chosen in decision N1: server-rendered public pages, the /api rewrite and middleware. A static Vite app cannot do the rewrite on its host. Typechecks and builds under TypeScript 6.0.3. Raised from 16.4.3 to 16.4.6 (published 2026-11-09, past the release-age check) for the advisories fixed in 16.4.5 (D-1) | MIT |
 | react, react-dom (19.3.1) | apps/web | Required by Next.js; pinned to the version Next's peer range accepts | MIT |
 | @types/react, @types/react-dom (19.3.0) | apps/web | Typings for React 19 under strict TypeScript | MIT |
 | @nestjs/common (12.3.2) | apps/api | The API framework chosen in the Protocol: pipes, filters and routing for the one-gate architecture. Node 20 or later | MIT |
