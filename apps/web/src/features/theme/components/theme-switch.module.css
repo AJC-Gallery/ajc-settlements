@@ -1,0 +1,34 @@
+/* The filled look follows the page's theme through the same two conditions as tokens.css, so a visitor whose
+   device is dark sees it at first paint. aria-checked informs assistive technology and is set after hydration. */
+.switch {
+  --switch-fill: transparent;
+  --switch-ink: var(--color-ink);
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  padding: 0 var(--space-4);
+  border: var(--field-border-width) solid var(--color-ink);
+  border-radius: var(--radius-pill);
+  background: var(--switch-fill);
+  color: var(--switch-ink);
+  font: inherit;
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  transition: background var(--dur-hover), color var(--dur-hover);
+}
+
+:root[data-theme="dark"] .switch {
+  --switch-fill: var(--color-ink);
+  --switch-ink: var(--color-ground);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .switch {
+    --switch-fill: var(--color-ink);
+    --switch-ink: var(--color-ground);
+  }
+}

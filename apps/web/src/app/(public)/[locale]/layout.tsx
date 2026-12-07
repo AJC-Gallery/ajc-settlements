@@ -1,11 +1,13 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { isLocale, LOCALES, pickText } from "../../../copy/locales";
 import { NAVIGATION_COPY } from "../../../copy/navigation";
 import { SITE_COPY } from "../../../copy/site";
+import { THEME_COPY } from "../../../copy/theme";
 import { LanguageSwitch } from "../../../features/language";
 import { NavigationList, publicNavigation } from "../../../features/navigation";
+import { ThemeScript, ThemeSwitch } from "../../../features/theme";
 import { outfit } from "../../../styles/fonts";
 import "../../../styles/tokens.css";
 import "../../../styles/base.css";
@@ -17,6 +19,9 @@ interface PublicLayoutProps {
 
 // Only the product's languages exist as a first segment; anything else is a 404 (D-003).
 export const dynamicParams = false;
+
+// Lets the browser paint the right form controls and scrollbars before the stylesheet arrives.
+export const viewport: Viewport = { colorScheme: "light dark" };
 
 export function generateStaticParams() {
   return LOCALES.map((locale) => ({ locale }));
@@ -32,11 +37,15 @@ export default async function PublicLayout({ children, params }: PublicLayoutPro
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   return (
-    <html lang={locale} className={outfit.variable}>
+    <html lang={locale} className={outfit.variable} suppressHydrationWarning>
+      <head>
+        <ThemeScript />
+      </head>
       <body>
         <header>
           <NavigationList items={publicNavigation(locale)} landmark={NAVIGATION_COPY.landmark} locale={locale} />
           <LanguageSwitch current={locale} />
+          <ThemeSwitch label={pickText(THEME_COPY.dark, locale)} />
         </header>
         <main>{children}</main>
       </body>
