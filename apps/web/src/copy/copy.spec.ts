@@ -7,9 +7,10 @@ import { LOCALES, type Localised } from "./locales";
 import * as navigation from "./navigation";
 import * as overview from "./overview";
 import * as site from "./site";
+import * as theme from "./theme";
 
 // Add a new copy file here. The last test fails when one is missing.
-const COPY_MODULES: Readonly<Record<string, object>> = { home, "language-switch": languageSwitch, navigation, overview, site };
+const COPY_MODULES: Readonly<Record<string, object>> = { home, "language-switch": languageSwitch, navigation, overview, site, theme };
 
 const NOT_COPY_FILES: readonly string[] = ["language", "locales"];
 
