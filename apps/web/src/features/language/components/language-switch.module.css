@@ -1,0 +1,48 @@
+/* The designed look (design/screens/public-flow.html): two joined pills, the current language filled like the Dark switch.
+   The buttons overlap by one border width so they share a border, and the focused one rises above its neighbour so its ring is never cut. */
+.group {
+  display: inline-flex;
+}
+
+.option {
+  --option-fill: transparent;
+  --option-ink: var(--color-ink);
+  position: relative;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--target-min);
+  min-height: var(--target-min);
+  padding: 0 var(--space-4);
+  border: var(--field-border-width) solid var(--color-ink);
+  border-radius: 0;
+  background: var(--option-fill);
+  color: var(--option-ink);
+  font: inherit;
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  transition: background var(--dur-hover), color var(--dur-hover);
+}
+
+.option + .option {
+  margin-left: calc(-1 * var(--field-border-width));
+}
+
+.option:first-child {
+  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+}
+
+.option:last-child {
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+}
+
+.option[aria-current="true"] {
+  --option-fill: var(--color-ink);
+  --option-ink: var(--color-ground);
+}
+
+.option:focus-visible {
+  z-index: 1;
+}
