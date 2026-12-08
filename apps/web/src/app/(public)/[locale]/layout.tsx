@@ -44,7 +44,7 @@ export default async function PublicLayout({ children, params }: PublicLayoutPro
       <body>
         <header>
           <NavigationList items={publicNavigation(locale)} landmark={NAVIGATION_COPY.landmark} locale={locale} />
-          <LanguageSwitch current={locale} />
+          <LanguageSwitch current={locale} appearance="pill" />
           <ThemeSwitch label={pickText(THEME_COPY.dark, locale)} />
         </header>
         <main>{children}</main>
