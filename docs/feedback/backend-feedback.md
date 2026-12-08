@@ -1,3 +1,74 @@
+# Entry B-002
+Date: 2026-12-07 · Phase: 1 · Answers directive D-005 (I-1a, I-1c, I-1d and the kinds list) · PRs: #59, #62, #66, #67 (merged); docs #55, #57, #58 (merged)
+Status: ready to send
+
+## 1. Done since the last entry
+
+| Item | Report |
+|---|---|
+| Proposals P-1, P-2 and I-1 | **Approved** by the owner, with the answers recorded in the entries (docs #55, #57, #58). Additions A-1 to A-4 approved. |
+| I-1a, `Clock` and `TokenSource` (#59, squash 09245b0) | **Done.** 8 new files, 242 lines. `pnpm verify` exit 0, 472 tests in 39 files, all seven checks green. Not wired into the app yet. |
+| I-1c, migration A (#62, squash 71e08d5) | **Done.** `person`, `credential`, `email_verification_code`, `password_reset_token`. 384 insertions, 1 deletion. Local: `pnpm verify` exit 0 (473 tests); migrate up, down --all, up (2), down, up all as expected; `pnpm test:db` 5 files, 51 tests, audit included. CI `ci/db` green. Dev: the `release-dev` step printed `migrate up: applied 1 IdentityPersonAndCodes1796169600000`. |
+| I-1d, migration B (#66, squash 90fafde) | **Done.** `session`, `security_event`, `auth_counter`, `idempotency_key`, with a shared test helper. 377 insertions, 1 deletion. Local: `pnpm verify` exit 0 (477 tests); migrate cycle as expected (up 3); `pnpm test:db` 6 files, 86 tests. CI green. Dev: `release-dev` run 47705824796 printed `migrate up: applied 1 IdentitySessionsAndLogs1796256000000`. |
+| Typed kinds lists (#67, squash c3e4ce1) | **Done.** 14 security event kinds and 7 counter kinds in `common/security-kinds.ts`, the format rule written once, tests in code and against the real tables. 98 insertions. Local: `pnpm verify` exit 0 (486 tests in 41 files); `pnpm test:db` 7 files, 108 tests. CI green. |
+| Owner's conditions on I-1c and I-1d | **Met.** The closed-code CHECK was added and tested; each PR stayed under 400 counted lines; local Postgres 17, CI 17 and the dev host 18 were confirmed as all at least 13 (`gen_random_uuid()`); the commands used `chmod 644`. |
+
+## 2. Not verified
+
+- **The two dev secrets are not set** (owner's correction). I-1b has not merged and the dev boot with them is unproven.
+- **The dev host's Postgres 18** is the owner's statement; I have not seen the server's own answer. The migrations did run there.
+- **The `TRUST_PROXY_HOPS=3` measurement** is still to be recorded before I-3 ships; I have not seen the numbers.
+- **`db` as a required check on `main`:** ruled yes; I have not seen the setting.
+- **Nothing in the application uses the new tables yet.** The evidence is schema and database tests only.
+- **I did not read `scripts/db/schema-fingerprint.sql`.** CI passes the up, down, up comparison, which is the proof that matters.
+
+## 3. Blocked or decision needed
+
+- **I-1b** waits until the owner has set `EMAIL_CODE_SECRET` and `COUNTER_HASH_SECRET` on the dev host and says so in words. The proposal is drafted; it cannot merge before that.
+- **I-1e** waits for C-005a, which waits for the frontend agent.
+- **I-1f** waits for its three conditions on `@node-rs/argon2`.
+- **I-1g** waits for the owner's review of the limited database role and its grants (drafted; recommendation: column-level grants, a role named `ajc_people_admin`).
+- **Postgres versions:** dev is 18; local and CI are 17. Recommendation, ruled: a small PR moves local and CI to 18.
+
+## 4. Proposed contract changes
+
+- **Amendment to C-005, approved:** the constant `EMAIL_CODE_RESEND_WAIT_SECONDS = 60`, so the code screen need not hard-code it. Every 429 `Retry-After` is at least 1 whole second; the clamp and its test go in the PR that first adds identity 429s. No recovery-request wait constant now. Additive.
+
+## 5. Needs from the other agent
+
+- **Frontend:** readiness for the joint C-005 pull request; read the new constant instead of a hard-coded 60.
+- **Controller:** `identity` in the import-boundary table and the allowed module folders of the guard script; a lint rule against `Date.now()` and `Math.random()` outside `config` and `platform`; the creation of the `ajc_people_admin` role in local Docker, CI and the dev database before I-1g; the move to Postgres 18; production to be created on 18.
+- **Owner:** set the two secrets; the `sslmode=verify-full` change after I-1b merges (steps drafted); an answer on the I-1g role.
+
+## 6. Rule conflicts and waiver requests
+
+- **Kinds are format-checked only in the database,** a recorded change from I-1's "fixed list". The owner approved it on the controller's advice; the lists live in one typed place in code.
+- **F-11, sign-in and refresh:** the waiver request in A-2 (replaying them would mean storing tokens, which P-02 forbids) goes into `docs/WAIVERS.md` with the pull request that adds those endpoints. Owner: the backend agent. Expiry: 2027-06-30.
+- **One Postgres major version everywhere (Protocol, Environment):** dev is 18, local and CI 17. Resolution in progress, see section 3.
+
+## 7. Risks noticed
+
+- **Versions differ,** so a test passing on 17 may not match dev on 18. The Postgres 18 Docker image also changed its data directory (the volume is now mounted at `/var/lib/postgresql`), so the local compose file needs a change and the old local volume must be recreated.
+- **Rows will accumulate:** sessions, codes and reset tokens have no DELETE for the application role. One cleanup proposal covers sessions and expired codes (due with I-2). The 12-month security-log retention proposal is due before the first real deployment.
+- **The `pg` SSL warning:** the library will change the meaning of three SSL modes in its next major version. Steps for making `sslmode=verify-full` explicit are drafted for the owner.
+- **My own errors this period:**
+  - I wrote the dates of two migration timestamps one day off (12-01 for 12-02, and 11-10 for 11-11). The owner caught the first. No effect, the numbers sort correctly.
+  - I predicted unit test counts wrongly twice (472 for 473; 474 for 477), because I forgot the registry test runs once per migration and that other merges had landed on `main`.
+  - I attached the I-1d files to a message that was cut off, so they never reached the owner and cost a round.
+  - I read "done" as "both secrets set" and recorded that. The owner corrected it. It is not recorded as set.
+
+## 8. Owner's notes (written by you)
+
+- The two dev secrets are not set yet; the owner will say so in words when they are. I-1b may be drafted but cannot merge before that.
+- The stash instructions were obsolete: the frontend work merged as #68 and the kinds list as #67. Nothing is to be restored.
+- P-2 amendment approved: `EMAIL_CODE_RESEND_WAIT_SECONDS = 60` in C-005; every `Retry-After` at least 1 whole second; the clamp and its test go in the PR that first adds identity 429s.
+- I-1g: yes in principle to a database role of its own. The retire and reinstate script does not use the migrator role; the role has rights only on people, sessions and the security log. The exact grants go in the I-1g proposal for review.
+- Postgres: a small PR moves local and CI from 17 to 18, with the up, down, up cycle, the schema comparison and all database tests shown passing on 18. Production must also be 18 when it is created.
+- SSL mode: write the exact steps for `sslmode=verify-full`; the owner does them after I-1b merges. Not urgent.
+- Carried: I-1e design (event detail never holds an email address, code or token, only hashes and counts; `sign_out` and `session_revoked` say in the detail which kind of sign-out; the idempotent answer is inserted in the same transaction as its operation, under an advisory lock on the key); one cleanup proposal for sessions and expired codes, with I-2; the 12-month security-log retention proposal before the first real deployment.
+
+---
+
 # Proposal I-1: the identity foundation
 Date: 2026-11-30 · Updated: 2026-11-30 after the owner's answer · Phase: 1 · Answers directive D-005 (section 2, I-1) · No code, no pull request for the feature
 Status: approved by the owner on 2026-11-30 (answer at the end of this entry, with conditions on choices 2 and 10 and on the order of the pull requests). It builds on P-1 and P-2 (both approved).
@@ -171,7 +242,7 @@ One pull request, C-005, in `packages/contracts`, before any identity code, so t
 | `POST /auth/recovery/confirm` | token, password | 200 `{status: "password_changed"}`; revokes every session, does not sign in | 400 `RECOVERY_LINK_INVALID`, 400 `VALIDATION_FAILED`, 409, 429 | required |
 
 - **`person` in responses:** id, name, email, locale. Nothing else (C-13). A person who can sign in is always confirmed, so there is no "confirmed" field.
-- **Limits shared as constants (C-03):** name 1 to 100 characters after trimming; email at most 254; password 15 to 128 characters counted as Unicode code points; code exactly six digits; recovery token a fixed 43 characters of URL-safe text.
+- **Limits shared as constants (C-03):** name 1 to 100 characters after trimming; email at most 254; password 15 to 128 characters counted as Unicode code points; code exactly six digits; recovery token a fixed 43 characters of URL-safe text; the resend wait of 60 seconds (`EMAIL_CODE_RESEND_WAIT_SECONDS`).
 - **New error codes**, each `details: null`:
 
 | Code | Status | Meaning |
@@ -208,7 +279,7 @@ Each has a number. The owner approved all as written except 12, which the owner 
 | 5 | Sign-in validation | Only a missing field or an over-long value gives 400; any other bad password answers the same 401 as a wrong one | 400 for a too-short password | Password rules say nothing about whether an account exists, but the 401 stays identical for every failure. The frontend asked for exactly this (a 401 on sign-in never triggers a refresh). |
 | 6 | New codes | The four above | `FORBIDDEN` in place of `ORIGIN_NOT_ALLOWED` | A named code makes a wrong-origin bug easy to find in logs. |
 | 7 | Resend and other send limits | A 429 with `Retry-After`, the same for every email | A silent 202 that sends nothing | The counters are keyed by a hash of the email text, not by whether the account exists, so a 429 reveals nothing. A silent 202 would make the person think a code was sent. |
-| 8 | Retry-After | Every 429, in whole seconds; the web shows the number the server sends | None | Already ruled in D-005. |
+| 8 | Retry-After | Every 429, in whole seconds and never less than 1; the web shows the number the server sends. The clamp and its test go in the PR that first adds identity 429s | None | Already ruled in D-005; the minimum of 1 was added by the amendment below. |
 | 9 | Idempotency-Key | Required on sign-up, verify, resend, recovery request and recovery confirm (A-2). Missing, too short or malformed gives 400 `VALIDATION_FAILED` with the field named `Idempotency-Key`; the same key with different content gives 409 | Sign-up and resend only | Matches the approved A-2. |
 | 10 | Password handling | The text is normalised to NFC before it is hashed, and length is counted in Unicode code points | No normalisation; counting in UTF-16 units | NIST SP 800-63B-4 (final) asks for NFC before hashing and counts each code point as one character. Without it the same password typed on two devices can fail. I corrected my first idea (NFKC), which an older NIST draft used. The controlling agent confirmed it against the final text. The contract exports the code length and the password limits as constants, and the website must read them from there and count password length in code points. |
 | 11 | Recovery link | The token is carried in the URL fragment (after `#`), never in the query string; the page reads it and posts it in the body of the confirm call | Query string | A fragment is not sent to servers, logs or the `Referer`. The page path is the frontend's to name. |
@@ -248,6 +319,8 @@ Controller note: the NFC normalisation and counting by code point are
 confirmed against NIST SP 800-63B-4 (final). The contract exports the code
 length and the password limits as constants, and the website must read them
 from there and count password length in code points.
+
+Amendment approved 2026-12-07 (owner, on the controller's advice): add the contract constant `EMAIL_CODE_RESEND_WAIT_SECONDS = 60` to C-005, and every 429 `Retry-After` is at least 1 whole second. The clamp and its test go in the PR that first adds identity 429s. No recovery-request wait constant now.
 
 ---
 
