@@ -1,3 +1,5 @@
+import { Secret } from "../common/secret.js";
+
 /**
  * The only reader of process.env in the API (S-07, P-08). Everything else receives a
  * validated AppConfig, so a bad deploy fails at boot and never at the first request.
@@ -18,6 +20,10 @@ export interface AppConfig {
   /** Application-role connection string. A secret: never log it. */
   readonly databaseUrl: string;
   readonly dbPoolMax: number;
+  /** Keys the hash of the six-digit email codes. A Secret: it prints as [redacted]; read it with reveal(). */
+  readonly emailCodeSecret: Secret;
+  /** Keys the hashes of emails and addresses in the counters and the security log. A Secret. */
+  readonly counterHashSecret: Secret;
   /** The build's git commit, or "unknown" when the host does not provide one. */
   readonly commit: string;
 }
@@ -28,6 +34,9 @@ const TRUST_PROXY_HOPS_MIN = 0;
 const TRUST_PROXY_HOPS_MAX = 10;
 const DB_POOL_MAX_MIN = 1;
 const DB_POOL_MAX_MAX = 50;
+const SECRET_MIN_LENGTH = 32;
+/** Every throwaway secret in .env.example contains this, so a deployed API can refuse a copied example. */
+const PLACEHOLDER_MARKER = "local-example-only";
 const DEFAULT_LOG_LEVEL: LogLevel = "info";
 const UNKNOWN_COMMIT = "unknown";
 
@@ -51,6 +60,12 @@ const fail = (issue: string): Parsed<never> => ({ ok: false, issue });
 const issuesOf = (result: Parsed<unknown>): string[] => (result.ok ? [] : [result.issue]);
 const present = (raw: string | undefined): string | undefined =>
   raw === undefined || raw.trim() === "" ? undefined : raw;
+
+/** Only called once every result is known to be ok. */
+function need<T>(result: Parsed<T>): T {
+  if (!result.ok) throw new Error("the configuration was used before it was checked");
+  return result.value;
+}
 
 function parseOneOf<T extends string>(
   name: string,
@@ -107,6 +122,41 @@ function parseOrigins(raw: string | undefined): Parsed<readonly string[]> {
   return ok([...new Set(entries)]);
 }
 
+/** Surrounding whitespace is ignored, so a pasted newline cannot change a secret. The value is never echoed. */
+function parseSecret(name: string, raw: string | undefined): Parsed<string> {
+  const text = present(raw)?.trim();
+  if (text === undefined) return fail(`${name} is required`);
+  if (text.length < SECRET_MIN_LENGTH) return fail(`${name} must be at least ${SECRET_MIN_LENGTH} characters`);
+  return ok(text);
+}
+
+interface SecretsResult {
+  readonly emailCode: Parsed<string>;
+  readonly counterHash: Parsed<string>;
+  /** Rules that look at both secrets, or at the environment too. */
+  readonly crossIssues: readonly string[];
+}
+
+function parseSecrets(source: EnvSource, nodeEnv: Parsed<NodeEnv>): SecretsResult {
+  const emailCode = parseSecret("EMAIL_CODE_SECRET", source["EMAIL_CODE_SECRET"]);
+  const counterHash = parseSecret("COUNTER_HASH_SECRET", source["COUNTER_HASH_SECRET"]);
+  const crossIssues: string[] = [];
+  if (emailCode.ok && counterHash.ok && emailCode.value === counterHash.value) {
+    crossIssues.push("EMAIL_CODE_SECRET and COUNTER_HASH_SECRET must be different from each other");
+  }
+  const isDeployed = nodeEnv.ok && nodeEnv.value === "production";
+  const named = [
+    ["EMAIL_CODE_SECRET", emailCode],
+    ["COUNTER_HASH_SECRET", counterHash],
+  ] as const;
+  for (const [name, result] of named) {
+    if (isDeployed && result.ok && result.value.includes(PLACEHOLDER_MARKER)) {
+      crossIssues.push(`${name} is an example value and must not be used in a deployed environment`);
+    }
+  }
+  return { emailCode, counterHash, crossIssues };
+}
+
 export function parseConfig(source: EnvSource): AppConfig {
   const nodeEnv = parseOneOf("NODE_ENV", source["NODE_ENV"], NODE_ENVS);
   const port = parseInteger("PORT", source["PORT"], PORT_MIN, PORT_MAX);
@@ -123,20 +173,27 @@ export function parseConfig(source: EnvSource): AppConfig {
     source["LOG_LEVEL"] === undefined
       ? ok<LogLevel>(DEFAULT_LOG_LEVEL)
       : parseOneOf("LOG_LEVEL", source["LOG_LEVEL"], LOG_LEVELS);
+  const secrets = parseSecrets(source, nodeEnv);
 
-   if (!nodeEnv.ok || !port.ok || !origins.ok || !hops.ok || !logLevel.ok || !databaseUrl.ok || !poolMax.ok) {
-    throw new ConfigError(
-      [nodeEnv, port, origins, hops, databaseUrl, poolMax, logLevel].flatMap(issuesOf),
-    );
-  }
+  const checked = [nodeEnv, port, origins, hops, databaseUrl, poolMax, logLevel];
+  const issues = [
+    ...checked.flatMap(issuesOf),
+    ...issuesOf(secrets.emailCode),
+    ...issuesOf(secrets.counterHash),
+    ...secrets.crossIssues,
+  ];
+  if (issues.length > 0) throw new ConfigError(issues);
+
   return {
-    nodeEnv: nodeEnv.value,
-    port: port.value,
-    allowedOrigins: origins.value,
-    trustProxyHops: hops.value,
-       logLevel: logLevel.value,
-    databaseUrl: databaseUrl.value,
-    dbPoolMax: poolMax.value,
+    nodeEnv: need(nodeEnv),
+    port: need(port),
+    allowedOrigins: need(origins),
+    trustProxyHops: need(hops),
+    logLevel: need(logLevel),
+    databaseUrl: need(databaseUrl),
+    dbPoolMax: need(poolMax),
+    emailCodeSecret: new Secret(need(secrets.emailCode)),
+    counterHashSecret: new Secret(need(secrets.counterHash)),
     commit: present(source["RENDER_GIT_COMMIT"]) ?? UNKNOWN_COMMIT,
   };
 }
@@ -145,7 +202,6 @@ export function parseConfig(source: EnvSource): AppConfig {
 export function loadConfig(): AppConfig {
   return parseConfig(process.env);
 }
-
 
 /** For the database tests, which need only the application-role URL. Still the one reader of process.env. */
 export function loadDatabaseUrl(source: EnvSource = process.env): string {
