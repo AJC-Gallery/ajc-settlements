@@ -57,6 +57,8 @@ Every variable is read once, in `apps/api/src/config`, and validated at start. T
 | `ALLOWED_ORIGINS` | yes | Comma-separated browser origins for CORS. Origins only, no path |
 | `TRUST_PROXY_HOPS` | yes | Exact number of proxies in front of the API, 0 to 10. Never `true` |
 | `DATABASE_URL` | yes | Application-role connection string (`ajc_app`, pooled host). A secret |
+| `EMAIL_CODE_SECRET` | yes | Keys the hash of the six-digit email codes. At least 32 characters, different from `COUNTER_HASH_SECRET`. A secret. Refused in production if it contains `local-example-only` |
+| `COUNTER_HASH_SECRET` | yes | Keys the hashes of emails and addresses in the failure counters and the security log. At least 32 characters. A secret. Refused in production if it contains `local-example-only` |
 | `DB_POOL_MAX` | yes | Connection pool size, 1 to 50 |
 | `LOG_LEVEL` | no | `debug`, `info`, `warn` or `error`. Defaults to `info` |
 | `RENDER_GIT_COMMIT` | no | Set by Render. Reported by the health endpoints |

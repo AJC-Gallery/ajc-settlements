@@ -6,6 +6,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../common/api-error.js";
+import { Secret } from "../common/secret.js";
 import type { AppConfig } from "../config/config.js";
 import { APP_CONFIG } from "../config/config.token.js";
 import { configureApp } from "./configure-app.js";
@@ -22,6 +23,8 @@ const CONFIG: AppConfig = {
   logLevel: "error",
   databaseUrl: "postgres://ajc_app:unused-pw@localhost:5432/unused",
   dbPoolMax: 1,
+  emailCodeSecret: new Secret("test-email-code-secret-0123456789abcdef"),
+  counterHashSecret: new Secret("test-counter-hash-secret-0123456789abc"),
   commit: "abc123",
 };
 const DRIVER_TEXT = "connect ECONNREFUSED 10.0.0.5:5432 password=hunter2";

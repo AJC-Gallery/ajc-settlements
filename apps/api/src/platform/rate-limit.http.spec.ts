@@ -6,6 +6,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Secret } from "../common/secret.js";
 import type { AppConfig } from "../config/config.js";
 import { configureApp } from "./configure-app.js";
 import { createLogger } from "./logger.js";
@@ -21,6 +22,8 @@ const CONFIG: AppConfig = {
   logLevel: "info",
   databaseUrl: "postgres://ajc_app:unused-pw@localhost:5432/unused",
   dbPoolMax: 1,
+  emailCodeSecret: new Secret("test-email-code-secret-0123456789abcdef"),
+  counterHashSecret: new Secret("test-counter-hash-secret-0123456789abc"),
   commit: "test",
 };
 
