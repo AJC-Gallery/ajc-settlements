@@ -1,3 +1,202 @@
+# Proposal F-P2: the public screen shell and the form building blocks (W-2)
+Date: 2026-12-08 · Phase: 1 · Answers directive D-005 (section 2, instruction 2, W-2) · No code
+Status: approved with changes by the owner on 2026-12-10 (answer at the end of this entry). Nothing is built until the lint plugins and the web layering rules are on `main` (the controller's work, F-P1 choice 10).
+
+## What
+
+Build the frame every public screen sits in, and the form pieces the sign-up, code, sign-in and reset screens will share: the header bar (logo, language pill, Dark switch), the navy card, the footer, a field with its label and error, the password field with Show and Hide, the action and text buttons, and the wait message that sits outside its button. No screen is built here. W-3 to W-5 use these pieces. The signed-in area stays blank and unstyled.
+
+## What I read
+
+`design/screens/public-flow.html` (the style block and the markup of the shell, sign-up, sign-in, forgot and code screens), `INTEGRATION.md` sections 2, 4 and 6, and the W-1 code on `main`. I have not read the rest of the prototype script (code-box paste behaviour, toast), which belongs to W-3.
+
+## Technical implications
+
+### Pieces and where they live
+
+| Piece | Folder | Notes |
+|---|---|---|
+| Screen frame: header bar, main card area, footer | `components/ui` | Takes the header tools as props, so it imports no feature. The public layout passes `LanguageSwitch` and `ThemeSwitch`. |
+| Card (navy gradient surface) | `components/ui` | Tokens only |
+| Icons: error, success, mail | `components/ui` | Three small inline SVG components, no package |
+| Screen heading | `components/ui` | `h1` with `tabIndex={-1}`, focused on mount (INTEGRATION section 6) |
+| Field: label above, input, optional trailing item, error | `components/ui` | Wires `htmlFor`, `aria-invalid` and `aria-describedby` |
+| Field error: icon plus words | `components/ui` | Never colour alone |
+| Password field with Show / Hide | `components/ui` | 44 px target, one state signal |
+| Action button (primary) and text button | `components/ui` | A variant exists only when a screen uses it |
+| Wait message and countdown | `components/ui`, `lib/countdown.ts` | Message sits outside the button, `role="status"` |
+| Texts | `copy/shell.ts`, `copy/forms.ts`, `copy/fill-text.ts` | English and French pairs; labels reach the components as props |
+
+- **Layers.** `components/ui` imports only `lib`; labels arrive as props, so nothing there imports `copy` or a feature. The layout in `app` wires copy and features to the frame.
+- **Size rule.** Every function is at most 40 lines, JSX included, so each piece is small. If one cannot be split sensibly I raise it and do not disable the rule.
+- **No `all: unset`.** The prototype resets buttons that way, which also removes the focus outline. I set the properties explicitly so the focus ring is kept.
+- **Focus rings on the card.** `base.css` draws the ring in `--color-focus`, meant for the cream ground. On the navy card `INTEGRATION.md` section 2 says controls use `--color-focus-on-navy` and inputs use the coral `--color-coral-on-navy-text`. Each component sets its own, and a CSS test checks it.
+- **Countdown.** The prototype subtracts one per tick, and background tabs slow timers. The wait counts down from a deadline time, so the number stays right. The pure arithmetic lives in `lib/countdown.ts` with its own tests; the hook is a thin layer over it.
+- **Plurals and placeholders.** A small tested helper fills named placeholders (it fails on a missing or unused one), and a plural form uses `Intl.PluralRules`, as approved in F-P1 choice 7. "1 second" and "2 seconds" both read correctly, in French too.
+- **Other things W-2 settles from the F-P1 list:** the safe-area padding with `viewport-fit=cover` (deferred from W-1b), the header spacing, replacing the name "AJC Settlements" with "Assets" in the name and heading copy only, and extending the token guard so it scans every `*.module.css`.
+- **No new package.** Testing uses the four packages already added.
+
+### Public home until W-3
+
+`/en` and `/fr` keep a placeholder (the name "Assets" and today's one-line description) inside the card. W-3 decides whether the home becomes the sign-up screen. Real landing wording comes with the landing build, which is not now.
+
+## In plain words
+
+- **What you will see:** the public pages get a header with the Assets logo on the left and the language pill and Dark switch on the right, a navy card in the middle with a heading, and a small footer. It looks like the design's frame, but the card holds only the placeholder text. The form pieces cannot be seen on any page until W-3.
+- **What could go wrong:** pieces that no page uses yet can drift from what the screens need, which is why each piece is shaped from the prototype's markup and tested on its own. The countdown and focus code use browser timers and are the part most likely to hide a mistake; that is why this waits for the lint plugins.
+- **What is hard to undo:** the folder and prop shape of `components/ui` is used by every later screen. Colours, spacing and texts are cheap to change.
+- **Cost:** no fees and no new package. Three small pull requests.
+
+## Choices
+
+| # | Question | Recommend | Alternatives |
+|---|---|---|---|
+| 1 | Pull requests | W-2a shell, W-2b fields, W-2c buttons and wait | One large pull request (over 400 lines); more, smaller ones |
+| 2 | Show / Hide signal | The visible label changes ("Show" to "Hide", "Afficher" to "Masquer") and `aria-pressed` is not used | A constant "Show password" with `aria-pressed` |
+| 3 | Where the frame lives | A slot-based frame in `components/ui`, wired in the public layout | A `features/public-shell` feature |
+| 4 | Error announcement | Each field error is linked by `aria-describedby`, focus moves to the first invalid field, and a form-level error uses `role="alert"` | Every field error as `role="alert"` (noisy when several appear) |
+| 5 | Heading focus | Focus the `h1` on every screen mount, without scrolling, as the design says | Only on client-side navigation |
+| 6 | `/en` content until W-3 | The placeholder inside the card, renamed to "Assets" | Redirect `/en` to a sign-up path now (needs W-3) |
+| 7 | Seeing pieces no page uses yet | Tests plus a local, uncommitted preview page I give you for screenshots; you delete it before staging, and `git status` must not list it | Tests only; or a committed preview route (adds a route nobody asked for, not advised) |
+| 8 | Icons | Three inline SVG components | `lucide-react` (a package, more than three icons would use) |
+| 9 | Viewport | `viewport-fit=cover` with safe-area padding, arriving with the frame | Keep the default viewport |
+| 10 | Token guard | One test scanning every `*.module.css` for raw colours and sizes and undeclared tokens | Keep a guard per file |
+
+## Plan
+
+Each pull request is at most 400 changed lines, lockfile excluded (S-10). Estimates are mine and unmeasured. Each is shown to you with its code before you commit and again before you merge.
+
+| Step | Pull request | Adds | Lines |
+|---|---|---|---|
+| W-2a | Shell | Frame, card, icons, screen heading, shell copy, layout wiring, "Assets" rename, viewport and safe-area, generalised token guard, tests | about 330 |
+| W-2b | Fields | Field, field error, password field, forms copy, tests | about 340 |
+| W-2c | Buttons and wait | Action and text buttons, wait message, countdown (lib and hook), placeholder and plural helper, tests | about 380; the one most likely to split |
+
+**Evidence I will ask for:** `pnpm verify` each time; built-server `curl` of the frame landmarks (`header`, `main`, `footer`) and the heading on `/en` and `/fr`, with `/worlds/abc` unchanged; for W-2a a browser re-check of six rendered text pairs on the card (text on the card, soft text, the coral link, the error text, the field border and the placeholder); screenshots from the preview page for W-2b and W-2c, with the preview file removed before staging; and the same hand checks as before for keyboard use and reduced motion.
+
+## Accessibility items touched (`INTEGRATION.md` section 6)
+
+- **Real labels above every field:** the Field piece.
+- **Errors with icon, words and a role:** the field error and the form-level error.
+- **Focus moves to the heading on every screen change:** the screen heading. The first code box is W-3.
+- **44 px targets:** Show / Hide, the buttons and the language and theme controls.
+- **Keyboard use and visible focus rings:** every piece, with the card's own ring colours.
+- **Contrast:** text on the card, checked in a browser in W-2a.
+- **Reduced motion:** the buttons' hover and press movement and the heading entry use durations from the tokens, which are 0 under reduced motion.
+
+## Not verified
+
+- **Screen reader and other browsers:** none used. The Show / Hide announcement and the error announcements are designed from the standard patterns and untested by ear.
+- **The prototype's remaining script:** code-box paste, one-time-code autofill and the toast are read at W-3.
+- **French wording:** every new French text is mine and unreviewed.
+
+## Needs from the other agent
+
+- **Controller:** the lint plugins and the web layering rules on `main`, the precondition for building. The `cross-spawn` waiver retires on or after 2026-12-13.
+- **Design team (via the owner):** the visible on/off cue for the Dark pill; whether the Resend control is a link-styled text button, as W-2c would build it; and the Verify disabled look, which W-3 needs.
+- **Owner:** the French of the new texts, before release.
+
+
+## Owner's answer (written by you)
+
+Answer recorded 2026-12-10, copied from the controller's and owner's message.
+
+Choices 1, 3, 4, 6, 8, 9 and 10: approved as recommended.
+Choice 2: approved, and the accessible name must start with the visible text ("Show password", "Hide password"), with a test.
+Choice 5: changed. Focus the `h1` on a screen change, not on the first load of a page.
+Choice 7: approved, and the preview path goes in `.git/info/exclude` first.
+Nothing is built until the lint plugins and the web layering rules are on `main`.
+
+## Agent's reading of the answer (not the owner's words)
+
+- **Show / Hide (choice 2):** the visible text stays "Show" and "Hide" ("Afficher" and "Masquer"). The accessible name is "Show password" and "Hide password" ("Afficher le mot de passe" and "Masquer le mot de passe", French unreviewed), and `aria-pressed` is not used. A test checks that each name begins with its visible text, ignoring case, as for the language switch.
+- **Heading focus (choice 5):** a small client piece in the public layout watches the path. After a client-side navigation it moves focus to the screen's `h1`, without scrolling. It does nothing on the first load of a page. Changes inside one route, such as the states of the code screen, are decided in W-3.
+- **Preview page (choice 7):** the preview lives in a folder that is excluded before the file exists. Brackets are special in ignore patterns, so the line must be `/apps/web/src/app/(public)/\[locale\]/w2-preview/`. In my sandbox the unescaped form did not ignore the folder and the escaped form did, so I will check the pattern with `git check-ignore -v` once the folder exists. `git status` must list nothing for it, and the file is deleted before staging.
+- **Everything else** is built as proposed, and nothing is built until the controller's lint plugins and layering rules are on `main`.
+
+---
+
+# Entry F-005
+Date: 2026-12-10 · Phase: 1 · Answers directive D-005 · PRs: #60, #63, #65, #68, #70
+Status: ready to send
+
+## 1. Done since the last entry
+
+Every line below names the pull request and the output you pasted from a real run (P-14).
+
+- **Instruction 1, Proposal F-P1: done.** Written, approved in writing by the owner on 2026-12-01 (choices 1 to 12), merged as #60 and recorded with the owner's answer. The approved choices are the ones the later pull requests follow.
+- **Instruction 2, W-1a (tokens, Outfit font, base styles): done, #63.**
+  - **Size:** 8 files, counted 169 lines (167 added, 2 deleted). `tokens.css` is excluded as a generated file and the 93-line licence is counted, as ruled.
+  - **Local:** `pnpm verify` exit 0, 40 files and 476 tests. Built-server `curl`: the variable class on `<html>`, the tokens stylesheet on `/en` and none on `/worlds/abc`, the font served as `200 font/woff2 32292 bytes`, `Segoe UI` intact in the built CSS (`grep -c` printed 1).
+  - **Browser:** the owner's screenshot of `/en` in dark mode shows the navy ground and the Outfit font.
+  - **CI and live:** 7 checks green. After the deploy, dev showed the class on `<html>` and `/worlds/abc` without a class or stylesheet; the font file answered `200 font/woff2 32292 bytes` at the live path `/_next/static/immutable/media/...`.
+- **D-1 (Next 16.4.3 to 16.4.6): done, #65.** Proposed and approved first. After the bump the audit lists 4 findings (2 moderate minimatch, 2 high `cross-spawn`) and no Next finding. `pnpm verify` exit 0 (476 tests), built-server checks as for W-1a, 7 checks green. The owner committed this one on the controller's approval.
+- **Instruction 2, W-1b (Dark switch, remembered choice): done, #68.**
+  - **Size:** 13 files, counted 310 lines (306 added, 4 deleted). Four test packages with exact versions older than two weeks: jsdom 30.1.3, @testing-library/react 16.3.3, @testing-library/dom 10.4.2, @testing-library/user-event 14.6.8. `pnpm audit --audit-level=high` exit 0.
+  - **Local:** `pnpm verify` exit 0, 42 files and 495 tests (the controller's run on the rebased tree: 43 files and 504 tests). Built-server `curl`: the theme script is in `<head>` before `<body`, the switch renders `Dark` and `Sombre` with `aria-checked="false"`.
+  - **Browser (owner):** dark first paint with the filled pill, the choice kept after reload, a clean console, keyboard use with a visible focus ring, and reduced motion read from DevTools (body `0.3s, 0.3s` to `0s, 0s`, switch `0.2s, 0.2s` to `0s, 0s`).
+  - **CI and live:** 7 checks green; the live check matched the local run and was accepted by the controller.
+- **Instruction 2, W-1c (language switch as the designed pill): done, #70.**
+  - **Size:** 4 files, counted 184 lines (178 added, 6 deleted), no package change.
+  - **Local:** `pnpm verify` exit 0, 44 files and 517 tests (+1 file, +13 tests). Built-server `curl`: `/en` and `/fr` show the pill markup (group named `Language` or `Langue`, `EN` and `FR` with the full names as `aria-label`, `aria-current` on the current one); `/worlds/abc` keeps the plain markup, one distinct stylesheet and `0` token declarations in it. The language `POST` answers `303` with the cookie.
+  - **Browser (owner):** screenshots of `/en` in dark and light and of `/worlds/abc`; the owner reports the keyboard, language click, JavaScript-disabled and placeholder checks as working.
+  - **CI and live:** 7 checks green; the live `curl` matched the local run and the controller accepted it.
+- **Not done:** W-1d (the `Locale` constant from the contract) waits for the joint C-005 pull request. The owner has signalled its start; I supply my part (the mapping of the four new error codes) when told, after asking for the current files. W-2 to W-5 are not started. Proposal F-P2 for W-2 is the next entry in this file, approved with changes by the owner on 2026-12-10.
+- **Housekeeping:** the branch list shows only `main`. The stash check showed the stashed theme and backend files identical to `main`. The controller and the owner have decided the stash is to be dropped, because it holds nothing `main` lacks.
+
+## 2. Not verified
+
+- **French wording.** "Sombre" is my wording and is unreviewed. All French text in the app is provisional until the owner reads it.
+- **Screen reader.** No screen reader was used. My reason for `aria-current="true"` on the language buttons rests on how it should be announced, not on listening.
+- **Focus rings on dev.** On 2026-12-10 the owner checked by eye on dev that Tab shows a visible ring on `EN`, `FR` and Dark. No screenshots were taken, so this is the owner's report and not captured evidence. A CSS test checks the rule that raises the focused button above its neighbour.
+- **Other browsers and real devices.** Everything was checked in Chrome on one laptop.
+- **Blocked storage in a real browser.** Covered by unit tests only.
+- **Contrast of rendered text.** The design's 114 checks are computed from token values. A browser re-check of the pairs on the card is planned for W-2.
+- **Hydration messages.** Only the production build was run in a browser, which shows red errors but not Next's detailed hydration messages. None appeared.
+
+## 3. Blocked or decision needed
+
+- **W-2 build is blocked** until the lint plugins (React hooks, accessibility, Next) and the web layering rules in dependency-cruiser are on `main`. That is the controller's work, promised in D-001 section 3 and made a precondition in F-P1 choice 10. Decided by the owner: option A, wait, because W-2 adds the first components with effects and timers, where hooks mistakes are likely.
+- **The Dark pill has a fixed label and shows its state only by fill.** Decided by the owner: option A, keep the fixed label and ask the design team for a visible on/off cue (a check mark or "On"), added to the design fix list. A changing label would give a screen reader two signals for one state.
+- **The `cross-spawn` waiver** is retired on or after 2026-12-13, when 7.1.2 passes the two-week rule. The lockfile update is the controller's.
+
+## 4. Proposed contract changes
+
+None. The two items I asked for in F-P1 are approved as the P-2 amendment, recorded in #69, and go into the joint C-005 pull request: a contract constant for the resend wait, and a guarantee that `Retry-After` is at least 1 second. W-3 reads both from the contract and invents no number.
+
+## 5. Needs from the other agent
+
+- **Controller:** the lint plugins and the web layering rules on `main` (precondition for W-2); the `cross-spawn` lockfile update on or after 2026-12-13; the two moderate minimatch findings, which do not gate CI. If a Content-Security-Policy is ever planned, tell me first: the theme script is inline and would need a hash.
+- **Backend:** nothing open. The resend constant and the `Retry-After` guarantee arrive with the joint C-005 pull request.
+- **Design team (via the owner):** a visible on/off cue for the Dark pill (on the design fix list); header spacing, which W-2 settles; and the two polish items already logged in D-005 (Resend link styling, Verify disabled until the boxes are filled). The claim screen and the "code expired" state stay out of every W item, as ruled.
+
+## 6. Rule conflicts and waivers
+
+None requested. `cross-spawn` stays under W-003, which is the controller's. Deviations from what I proposed, each approved before it was committed:
+- **`aria-current="true"` instead of `aria-pressed`** on the language buttons, which differs from the prototype and from F-P1. The buttons reload the page and are not toggles.
+- **A new `appearance` option on `LanguageSwitch`** (default plain), so the signed-in placeholder keeps its plain look. The placeholder now links one small stylesheet of about 1 KB that it never applies.
+- **`--field-border-width` (1.5 px)** for the switch and pill borders, because there is no 2 px token; the prototype used 2 px.
+- **`viewport-fit=cover` is deferred to W-2**, with the safe-area padding it needs.
+
+## 7. Risks noticed
+
+- **Two copies of `tokens.css`**, kept equal by a test. A changed design file turns the test red until one `cp` refreshes the copy.
+- **An inline script** for the theme. If a Content-Security-Policy is ever added it needs a hash.
+- **Terminal paste artifacts.** The owner's terminal sometimes drops a space when copying output or pasting long lines. Files are checked by SHA-256, and a missing space in a display is checked against the file before it is called a defect.
+- **My own mistakes, corrected in the pull requests and chat:**
+  - **F-P1 script order:** it said the theme script would come before the stylesheet link; the build puts the stylesheet first, still before the page body.
+  - **Font path:** I assumed the local `/_next/static/media` path for the live site; the live build uses `/_next/static/immutable/media`, which made my first live font check wrong.
+  - **Audit guess:** I guessed the audit's high finding was dropped by my lockfile; it was new advisories.
+  - **Placeholder stylesheet:** I expected 0 stylesheets on the placeholder for W-1c; the shared component brings 1.
+  - **Patch size:** I said the parked install patch was about 80 lines; it was 908.
+  - **Stale server:** a stale local server looked like a styling failure; servers are now stopped before every build.
+
+## 8. Owner's notes (written by you)
+
+On 2026-12-10 the owner checked on dev by eye that Tab shows a visible focus ring on `EN`, `FR` and Dark. No screenshots were taken; this is the owner's report, not captured evidence. Dark pill: option A, keep the fixed label and ask the design team for a visible on/off cue (added to the design fix list). W-2 build waits for the lint plugins and layering rules (option A).
+
+---
+
 # Proposal F-P1: tokens, theme, font, copy and the plan for the public screens
 Date: 2026-12-01 · Phase: 1 · Answers directive D-005 (section 2, instruction 1) · No code, no pull request for the feature
 Status: approved by the owner on 2026-12-01 (answer at the end of this entry). W-1a, W-1b, W-1c and W-1d are approved, one pull request at a time, each shown to the owner with its code before commit and again before merge; W-1b splits if it would pass 400 changed lines. W-1a goes first; the joint C-005 pull request starts when the owner signals; W-1d waits for it.
