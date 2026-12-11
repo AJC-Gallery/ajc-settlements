@@ -1,3 +1,77 @@
+# Entry B-003
+Date: 2026-12-11 · Phase: 1 · Answers directive D-005 (I-1b, C-005a and the rulings of 2026-12-08) · PRs: #69 (docs), #71 (I-1b), #73 (C-005a), all merged
+Status: ready to send
+
+## 1. Done since the last entry
+
+| Item | Report |
+|---|---|
+| Entry B-002 and the P-2 amendment (#69, squash ff14817) | **Done.** 75 insertions, 2 deletions. The amendment adds `EMAIL_CODE_RESEND_WAIT_SECONDS = 60` and makes every `Retry-After` at least 1 whole second. |
+| I-1b, the two secrets in config (#71, squash 6d4a5bb) | **Done.** `EMAIL_CODE_SECRET` and `COUNTER_HASH_SECRET`: required, at least 32 characters after trimming, different from each other, and refused in production if they contain `local-example-only`. A `Secret` class prints as `[redacted]` in JSON, templates, `inspect` and `format`, and reads only through `reveal()`. 9 files, 292 insertions, 24 deletions: **316 counted lines**. All seven checks green. |
+| Local evidence for I-1b | `pnpm verify` exit 0, 46 files, **537** tests (baseline 517 on `main`). `pnpm test:db` 7 files, 108 tests. With `NODE_ENV=production` and the example values the API refused to start with two lines naming the two secrets, and the string `local-example-only` appeared 0 times in the message. A local boot with the example values answered `{"status":"ok","commit":"unknown"}` with 200 and logged `api listening` on port 3100. |
+| Dev boot proof for I-1b | **Done.** `release-dev` run 48419342840 for 6d4a5bb completed with success, and `/api/v1/health/ready` on the dev host returned 200 with commit `6d4a5bbad68e3a9fc29d3a34ba13c7280704bcee`, equal to `git rev-parse origin/main`. The dev API therefore booted with both secrets passing the checks. The owner reported the secrets set on 2026-12-08. I did not see their values. |
+| Controller's conditions on I-1b | **Met.** Places that load the config or boot the API listed (only `main.ts` boots it; `package.json` `start` is what Render runs; no workflow, script or compose file boots it). The migration command does not load the config: `migrator.ts` takes only the type `EnvSource` and reads its own variable. Start-up logs only `port` and `commit`; two new tests prove that logging the whole config, or a `Secret` under an innocent key, prints no secret and no connection string. |
+| C-005a, the auth contract (#73, squash 4d638ce) | **Done.** New `packages/contracts/src/locale.ts` (3 lines) and `auth.ts` (119 lines), plus the exports in `index.ts`: **157 insertions, 1 deletion** (the last line of `index.ts` gains its final newline). Types and constants only; no error codes, no tests, no change outside `packages/contracts`. Local, run by the owner with the controller's steps: both checksums matched, `pnpm verify` exit 0, 46 files, **537** tests, equal to the baseline, as predicted. CI on the pull request: the five `ci/*` checks (boundaries, db, static, unit, web) green, plus the two Vercel checks. |
+| I-1g proposal | **Approved,** choices 1 to 5, with six conditions for the code (section 8). |
+
+## 2. Not verified
+
+- **The secret values** and that they are different on dev: the checks passed at boot, which proves they are present, long enough, different from each other and not examples.
+- **C-005a:** I did not see the checksums or the staged diff myself; the owner and the controller report them. Nothing in the API imports the new types yet, so no DTO has been checked against them (each DTO will declare `implements` in I-1e). `EMAIL_CODE_PATTERN` and `RECOVERY_TOKEN_PATTERN` have no test yet (ruled: I-1e).
+- **The frontend's review of C-005a** is not seen by me; the controller approved the pull request.
+- **The dev host's Postgres 18** is still the owner's statement. The migrations ran there.
+- **The `TRUST_PROXY_HOPS=3` measurement** is still to be recorded before I-3 ships; I have not seen it.
+- **`db` as a required check on `main`:** ruled yes; I have not seen the setting.
+- **What Render does when a new deploy fails to start** for this service: not seen, because the I-1b deploy succeeded.
+- **Local and CI are still Postgres 17.** The change to 18 is not made.
+- **The `pg` SSL warning** is still in the migrate log as far as I last saw; the explicit `verify-full` change is not made.
+- **Nothing in the application uses the new tables, the two secrets, the `Secret` class or the auth contract yet.**
+
+## 3. Blocked or decision needed
+
+- **C-005 split: ruled.** C-005a is merged (#73). C-005b is the joint pull request: the four error codes with their statuses, the constant `IDEMPOTENT_AUTH_PATHS`, and the website's English and French mapping. `IDEMPOTENT_AUTH_PATHS` goes in C-005b, not C-005a, so the web gets the list in the pull request it builds against. The pattern test and the code-point validator go to I-1e.
+- **C-005b waits for the frontend's mapping files.** I write my part when they arrive.
+- **I-1e** no longer waits for C-005a. It starts when the order ruled by the controller reaches it, with its own proposal first (D-005 section 0).
+- **I-1g** waits for the role in local Docker and CI (the controller drafts it when the owner says go) and for its place in the order.
+- **I-1f** waits for its three conditions on `@node-rs/argon2`.
+
+## 4. Proposed contract changes
+
+- **C-005a: merged, additive.** `Locale` and `LOCALES`; `AUTH_PATHS`, `ME_PATH`, `NO_REFRESH_AUTH_PATHS`; the limits (name 1 to 100, email 254, password 15 to 128 in code points, a six-digit code and its pattern, the 43-character recovery token and its pattern); `EMAIL_CODE_RESEND_WAIT_SECONDS = 60`; request and response types for sign-up, verify, resend, sign-in, sign-out, `/me` and recovery.
+- **C-005b, additive, to come:**
+  - the codes `EMAIL_NOT_VERIFIED` (403), `CODE_INVALID` (400), `RECOVERY_LINK_INVALID` (400) and `ORIGIN_NOT_ALLOWED` (403), in `errors.ts` and `error-status.ts`;
+  - `IDEMPOTENT_AUTH_PATHS`, a `const` tuple of `signUp`, `verifyEmail`, `resendCode`, `recoveryRequest` and `recoveryConfirm` (about 8 lines), so the web attaches the Idempotency-Key header from one list and the backend tests against the same list. It leaves out sign-in and refresh (the A-2 waiver request) and sign-out, which is not a create;
+  - the website's English and French message for each code.
+
+## 5. Needs from the other agent
+
+- **Frontend:** supplies its mapping files for C-005b first; reads the code length, the password limits and the resend wait from the contract; counts password length in code points.
+- **Controller:** the Postgres 18 change to local and CI (I propose the pull request); the `ajc_people_admin` role in compose and CI when the owner says go; the import-boundary table, the module allowlist and the lint rule on `Date.now()` and `Math.random()`.
+- **Owner:** the `sslmode=verify-full` change after the dev boot proof; the I-1g role and its password in Neon, by the steps in the I-1g entry.
+
+## 6. Rule conflicts and waiver requests
+
+- None new. The F-11 waiver request for sign-in and refresh (A-2, owner: the backend agent, expiry 2027-06-30) goes into `docs/WAIVERS.md` with the pull request that adds those endpoints.
+
+## 7. Risks noticed
+
+- **Dev runs Postgres 18, local and CI 17** until the change is made. The Postgres 18 Docker image changed its data directory, so the compose volume line changes and the old local volume must be recreated.
+- **`reveal()` returns a plain string.** The `Secret` class protects every printed form of the config, but whoever calls `reveal()` must not log the result. The logger's key-name redaction covers only the names it knows.
+- **Code points against UTF-16 units.** The contract counts name and password lengths in code points; class-validator's `MaxLength` counts UTF-16 units, so a DTO built on it would reject a valid 128-code-point password that contains emoji. I-1e needs a custom validator (C-05) with a test that puts an emoji at each boundary.
+- **A comment in `auth.ts` names `CODE_INVALID`,** which does not exist until C-005b. It is a comment only, so nothing breaks; it is not a missing code.
+- **The two patterns repeat the length constants in string form** and can drift from them. Until the I-1e test exists, a change to a length constant must change its pattern in the same pull request.
+- **Rows accumulate** in sessions, codes and reset tokens until the cleanup proposal (with I-2) and the 12-month security-log retention proposal (before the first real deployment).
+- **My own mistakes this period:** none that reached the repository. One prediction was wrong on 2026-12-10: I expected the first local boot check to print the start-up line within 8 seconds, and it printed only `Terminated`. I did not call it fine; the second check, with the process in the background, showed the line and a 200. The cause was the pipe, not the code. This period I also predicted about 150 counted lines for C-005a (about 30 added in `index.ts`); the real figure is 158 (35 lines added in `index.ts`, one changed). The test count prediction (46 files, 537 tests) was right.
+
+## 8. Owner's notes (written by you)
+
+- I-1b is accepted. Order from here: the C-005 contract pull request first, then the Postgres 18 pull request, then the owner's SSL change, then I-1g.
+- C-005 split accepted: C-005a merged as #73. `IDEMPOTENT_AUTH_PATHS` goes in C-005b. The pattern test and the code-point validator go to I-1e. The owner added D-003, D-004 and D-005 to the backend project files.
+- Postgres 18 pull request: it shows the up, down, up cycle, the schema comparison and all database tests passing on 18. The steps tell the owner how to recreate the local volume for the changed data directory, and the CI service image changes too. Production must also be 18 when it is created.
+- I-1g approved: role `ajc_people_admin`, column-level grants, role created outside the migration, id only first, `PEOPLE_ADMIN_DATABASE_URL`. Conditions for the code: say whether any identity table has row-level security (none does); no `RETURNING` on `security_event`, with a test; the owner's Neon steps must not leave the password in the SQL editor's history; the steps to supply the URL keep it out of files and shell history and say which Neon host the script uses; sign-in and token lookup must refuse a retired person, with the place named in I-1e or I-2; role creation in compose and CI is the controller's job.
+- The `sslmode=verify-full` steps are written; the owner does them after the dev boot proof. Not urgent.
+- Carried: the I-1e design notes (event detail never holds an email, code or token; `sign_out` and `session_revoked` say which kind of sign-out; the idempotent answer is inserted in the same transaction as its operation, under an advisory lock on the key); one cleanup proposal for sessions and expired codes with I-2; the 12-month security-log retention proposal before the first real deployment.
+
 # Entry B-002
 Date: 2026-12-07 · Phase: 1 · Answers directive D-005 (I-1a, I-1c, I-1d and the kinds list) · PRs: #59, #62, #66, #67 (merged); docs #55, #57, #58 (merged)
 Status: ready to send
