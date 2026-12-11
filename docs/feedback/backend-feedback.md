@@ -1,6 +1,6 @@
 # Entry B-003
 Date: 2026-12-11 · Phase: 1 · Answers directive D-005 (I-1b, C-005a and the rulings of 2026-12-08) · PRs: #69 (docs), #71 (I-1b), #73 (C-005a), all merged
-Status: draft
+Status: ready to send
 
 ## 1. Done since the last entry
 
