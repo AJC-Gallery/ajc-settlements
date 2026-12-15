@@ -1,7 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { isLocale, LOCALES, pickText } from "../../../copy/locales";
+import { LOCALES } from "@ajc/contracts";
+import { isLocale, pickText } from "../../../copy/locales";
 import { NAVIGATION_COPY } from "../../../copy/navigation";
 import { SITE_COPY } from "../../../copy/site";
 import { THEME_COPY } from "../../../copy/theme";

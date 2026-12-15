@@ -1,6 +1,7 @@
 import { LANGUAGE_SWITCH_PATH } from "../../../copy/language";
 import { LANGUAGE_SWITCH_COPY } from "../../../copy/language-switch";
-import { LANGUAGE_NAMES, LOCALES, pickText, type Locale } from "../../../copy/locales";
+import { LOCALES, type Locale } from "@ajc/contracts";
+import { LANGUAGE_NAMES, pickText } from "../../../copy/locales";
 import styles from "./language-switch.module.css";
 
 interface LanguageSwitchProps {

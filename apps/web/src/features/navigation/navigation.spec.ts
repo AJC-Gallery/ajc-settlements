@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { LOCALES } from "../../copy/locales";
+import { LOCALES } from "@ajc/contracts";
 import { publicNavigation, worldNavigation, type NavigationItem } from "./navigation";
 
 const SRC_DIR = fileURLToPath(new URL("../../", import.meta.url));

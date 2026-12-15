@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { languageSwitchTarget, pathFromReferer } from "../../copy/language";
-import { isLocale, LANGUAGE_COOKIE_MAX_AGE_SECONDS, LANGUAGE_COOKIE_NAME, type Locale } from "../../copy/locales";
+import type { Locale } from "@ajc/contracts";
+import { isLocale, LANGUAGE_COOKIE_MAX_AGE_SECONDS, LANGUAGE_COOKIE_NAME } from "../../copy/locales";
 
 const SEE_OTHER_STATUS = 303;
 const BAD_REQUEST_STATUS = 400;

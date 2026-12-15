@@ -1,9 +1,10 @@
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { LOCALES } from "@ajc/contracts";
 import { describe, expect, it } from "vitest";
 import * as home from "./home";
 import * as languageSwitch from "./language-switch";
-import { LOCALES, type Localised } from "./locales";
+import type { Localised } from "./locales";
 import * as navigation from "./navigation";
 import * as overview from "./overview";
 import * as site from "./site";

@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { LANGUAGE_SWITCH_PATH } from "../../../copy/language";
-import { LANGUAGE_NAMES, LOCALES, type Locale } from "../../../copy/locales";
+import { LOCALES, type Locale } from "@ajc/contracts";
+import { LANGUAGE_NAMES } from "../../../copy/locales";
 import { LanguageSwitch } from "./language-switch";
 
 // Paths are built from the file path, because the jsdom environment replaces the URL class that readFileSync expects.
