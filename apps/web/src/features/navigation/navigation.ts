@@ -1,5 +1,6 @@
 import { publicPath } from "../../copy/language";
-import type { Locale, Localised } from "../../copy/locales";
+import type { Locale } from "@ajc/contracts";
+import type { Localised } from "../../copy/locales";
 import { NAVIGATION_COPY } from "../../copy/navigation";
 
 export type NavigationArea = "public" | "world";

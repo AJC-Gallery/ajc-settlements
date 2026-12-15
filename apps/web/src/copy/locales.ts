@@ -1,5 +1,4 @@
-export const LOCALES = ["en", "fr"] as const;
-export type Locale = (typeof LOCALES)[number];
+import { LOCALES, type Locale } from "@ajc/contracts";
 
 /** The language used when neither the cookie nor the browser names one (D-003: cookie, then browser, then this). */
 export const DEFAULT_LOCALE: Locale = "en";

@@ -1,4 +1,5 @@
-import { DEFAULT_LOCALE, LOCALES, isLocale, type Locale } from "./locales";
+import { LOCALES, type Locale } from "@ajc/contracts";
+import { DEFAULT_LOCALE, isLocale } from "./locales";
 
 /** Only this many language ranges of an Accept-Language header are read; the rest is ignored. */
 export const MAX_ACCEPT_LANGUAGE_RANGES = 20;

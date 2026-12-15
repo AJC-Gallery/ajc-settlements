@@ -1,5 +1,6 @@
+import { LOCALES } from "@ajc/contracts";
 import { describe, expect, it } from "vitest";
-import { LOCALES, pickText, type Localised } from "./locales";
+import { LANGUAGE_NAMES, pickText, type Localised } from "./locales";
 
 describe("Localised", () => {
   it("does not compile a text that is missing a language", () => {
@@ -25,8 +26,10 @@ describe("pickText", () => {
   it("returns the French text when the locale is fr", () => {
     expect(pickText(text, "fr")).toBe("Accueil");
   });
+});
 
-  it("lists English and French as the only languages", () => {
-    expect(LOCALES).toEqual(["en", "fr"]);
+describe("LANGUAGE_NAMES", () => {
+  it("does name exactly the languages the contract lists when read next to LOCALES", () => {
+    expect(Object.keys(LANGUAGE_NAMES).sort()).toEqual([...LOCALES].sort());
   });
 });

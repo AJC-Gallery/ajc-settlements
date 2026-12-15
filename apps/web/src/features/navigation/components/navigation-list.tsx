@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { pickText, type Locale, type Localised } from "../../../copy/locales";
+import type { Locale } from "@ajc/contracts";
+import { pickText, type Localised } from "../../../copy/locales";
 import type { NavigationItem } from "../navigation";
 
 interface NavigationListProps {
